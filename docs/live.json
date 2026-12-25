@@ -1,5 +1,5 @@
 {
-  "front": "COMPLETED  T20\nIndia vs Sri Lanka\nIND 191/8 (20)  ·  SL 161/7 (20)\nIndia won by 30 runs",
+  "front": "COMPLETED  T20\nIndia vs Sri Lanka\nIND  191/8 (20)\nSL  161/7 (20)\nIndia won by 30 runs",
   "back": "IND vs SL · India won by 5 wkts\nRSAW vs INDW · India Women won by 154 runs",
   "status": "COMPLETED",
   "match": "India vs Sri Lanka",
@@ -25,5 +25,8 @@
   "source": "cricapi",
   "hitsToday": 88,
   "hitsLimit": 100,
-  "totalRows": 72
+  "totalRows": 72,
+  "head": "COMPLETED  T20",
+  "scores": "India vs Sri Lanka\nIND  191/8 (20)\nSL  161/7 (20)\nIndia won by 30 runs",
+  "flip": "IND vs SL · India won by 5 wkts\nRSAW vs INDW · India Women won by 154 runs"
 }

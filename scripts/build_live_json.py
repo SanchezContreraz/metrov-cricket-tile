@@ -531,18 +531,25 @@ def flatten(
     fmt = str(match.get("matchType") or "").upper() or "-"
     summary = str(match.get("status") or "")
 
-    # Compact multiline for MetroV wide tile (large title roles clip; keep ≤4 lines).
-    front = "\n".join(
+    head = f"{phase}  {fmt}"
+    # Bold block on front: match + both score lines + result (≤3 data sources).
+    scores = "\n".join(
         [
-            f"{phase}  {fmt}",
             title,
-            f"{team1} {score1} ({overs1})  ·  {team2} {score2} ({overs2})",
+            f"{team1}  {score1} ({overs1})",
+            f"{team2}  {score2} ({overs2})",
             summary,
         ]
     )
-    back = "\n".join([others[0] or "-", others[1] or "-"])
+    # One flip string so both lines share one marquee (stays aligned).
+    flip = "\n".join([others[0] or "-", others[1] or "-"])
+    front = "\n".join([head, scores])
+    back = flip
 
     return {
+        "head": head,
+        "scores": scores,
+        "flip": flip,
         "front": front,
         "back": back,
         "status": phase,
@@ -575,11 +582,16 @@ def flatten(
 
 def empty_payload(reason: str, api_info: dict | None = None) -> dict:
     api_info = api_info or {}
-    front = "\n".join(["NONE", "No match", "-/-  ·  -/-", reason])
-    back = "\n".join(["-", "-"])
+    head = "NONE"
+    scores = "\n".join(["No match", "-/-", "-/-", reason])
+    flip = "\n".join(["-", "-"])
+    front = "\n".join([head, scores])
     return {
+        "head": head,
+        "scores": scores,
+        "flip": flip,
         "front": front,
-        "back": back,
+        "back": flip,
         "status": "NONE",
         "match": "No match",
         "detail": reason,
