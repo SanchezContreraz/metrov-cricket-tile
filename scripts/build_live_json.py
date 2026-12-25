@@ -739,7 +739,7 @@ def compact_score_line(match: dict) -> str:
 
 
 def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict, limit: int = 2) -> list[str]:
-    """Other live matches first (by preference), then completed (by preference)."""
+    """Other LIVE by preference; other COMPLETED by recency first, then preference."""
     live: list[tuple[int, str, dict]] = []
     completed: list[tuple[int, str, dict]] = []
     for match in matches:
@@ -756,9 +756,10 @@ def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict, limit: i
         elif phase == "COMPLETED":
             completed.append((pref_rank, dt, match))
 
+    # LIVE others: preference first, then earlier start within a tier.
     live.sort(key=lambda x: (x[0], x[1]))
-    completed.sort(key=lambda x: x[1], reverse=True)
-    completed.sort(key=lambda x: x[0])
+    # COMPLETED others: newest first, then better preference as tie-break.
+    completed.sort(key=lambda x: (x[1], -x[0]), reverse=True)
 
     lines: list[str] = []
     for _, _, match in live + completed:

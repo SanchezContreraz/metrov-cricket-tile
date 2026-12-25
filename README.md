@@ -36,7 +36,9 @@ International (men + women) first, then IPL. **Domestic and WPL are not shown** 
 6. Mumbai Indians (IPL)  
 7. Other IPL  
 
-Local / club / soft leagues are **excluded**. **LIVE** always beats **COMPLETED** (upcoming is not shown). Edit `config/preferences.json` to tune markers.
+Local / club / soft leagues are **excluded**. **LIVE** always beats **COMPLETED** (upcoming is not shown).
+
+Flip “other matches”: remaining **LIVE** by preference first; remaining **COMPLETED** by **recency first**, then preference. Edit `config/preferences.json` to tune markers.
 
 ## One-time setup
 
