@@ -1,31 +1,35 @@
 <!--
   MetroV: at most 3 <data> fetches.
-  Flip: lines="2" + smaller type (lines="4" + header was vertically cropping the marquee).
+
+  Flip crop cause: scroll=true on a MULTI-line text uses a short marquee
+  window and clips mid-glyph. Fix = one line per match (lines="1").
 
   Paste this whole block into MetroV custom tile code.
 -->
 <tile flip="peekUp" every="8s"
       tap="url:https://www.cricbuzz.com/">
-  <data id="cstatus"
+  <data id="cfront"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
-        path="head"
+        path="front"
         every="15m"/>
-  <data id="cscores"
+  <data id="cother1"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
-        path="scores"
+        path="other1"
         every="15m"/>
-  <data id="cothers"
+  <data id="cother2"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
-        path="flip"
+        path="other2"
         every="15m"/>
 
-  <face size="wide" pad="10" gap="6" justify="start">
-    <text size="12" weight="bold" case="upper">{cstatus | default "..."}</text>
-    <text size="15" weight="bold" lines="4">{cscores | default "Loading…"}</text>
+  <!-- Face 1 -->
+  <face size="wide" pad="10" gap="4" justify="start">
+    <text size="13" weight="bold" lines="5">{cfront | default "Loading…"}</text>
   </face>
 
-  <face size="wide" bg="accent" pad="8" gap="4" justify="center">
+  <!-- Face 2: two single-line rows — no vertical marquee crop -->
+  <face size="wide" bg="accent" pad="10" gap="10" justify="start">
     <text size="10" weight="bold" case="upper">other matches</text>
-    <text size="12" lines="2" scroll="true">{cothers | default "-"}</text>
+    <text size="13" lines="1" scroll="true">{cother1 | default "-"}</text>
+    <text size="13" lines="1" scroll="true">{cother2 | default "-"}</text>
   </face>
 </tile>
