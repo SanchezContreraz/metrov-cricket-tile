@@ -28,5 +28,15 @@
   "source": "cricapi",
   "hitsToday": 94,
   "hitsLimit": 100,
+<<<<<<< HEAD
   "totalRows": 72
+=======
+  "totalRows": 72,
+  "head": "COMPLETED  T20",
+  "scores": "India vs Sri Lanka\nIND  191/8 (20)\nSL  161/7 (20)\nIndia won by 30 runs",
+  "flip": "IND vs SL · India won by 5 wkts\nRSAW vs INDW · India Women won by 154 runs",
+  "cstatus": "COMPLETED  T20",
+  "cscores": "India vs Sri Lanka\nIND  191/8 (20)\nSL  161/7 (20)\nIndia won by 30 runs",
+  "cothers": "IND vs SL · India won by 5 wkts\nRSAW vs INDW · India Women won by 154 runs"
+>>>>>>> 5b9b1c2 (Avoid Metrov-reserved data ids so tile binds live.json)
 }

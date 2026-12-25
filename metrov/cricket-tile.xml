@@ -1,35 +1,32 @@
 <!--
   MetroV: at most 3 <data> fetches.
-  head   = COMPLETED / LIVE + format (small bold)
-  scores = match + IND/SL lines + result (bold)
-  flip   = both other matches in ONE string (scrolls in sync)
+  Do NOT use id/path names like "flip" or "head" — they clash with tile builtins
+  and the bind stays on defaults (Loading / -).
 
   Paste this whole block into MetroV custom tile code.
 -->
 <tile flip="peekUp" every="8s"
       tap="url:https://www.cricbuzz.com/">
-  <data id="head"
+  <data id="cstatus"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
-        path="head"
+        path="cstatus"
         every="15m"/>
-  <data id="scores"
+  <data id="cscores"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
-        path="scores"
+        path="cscores"
         every="15m"/>
-  <data id="flip"
+  <data id="cothers"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
-        path="flip"
+        path="cothers"
         every="15m"/>
 
-  <!-- Face 1: primary match -->
   <face size="wide" pad="10" gap="6" justify="start">
-    <text size="12" weight="bold" case="upper">{head | default "..."}</text>
-    <text size="15" weight="bold" lines="4">{scores | default "Loading…"}</text>
+    <text size="12" weight="bold" case="upper">{cstatus | default "..."}</text>
+    <text size="15" weight="bold" lines="4">{cscores | default "Loading…"}</text>
   </face>
 
-  <!-- Face 2: other matches — one text block so both lines share scroll alignment -->
   <face size="wide" bg="accent" pad="10" gap="8" justify="start">
     <text size="12" weight="bold" case="upper">other matches</text>
-    <text size="15" lines="4" scroll="true">{flip | default "-"}</text>
+    <text size="15" lines="4" scroll="true">{cothers | default "-"}</text>
   </face>
 </tile>

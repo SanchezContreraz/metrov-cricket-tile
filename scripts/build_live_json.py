@@ -531,9 +531,10 @@ def flatten(
     fmt = str(match.get("matchType") or "").upper() or "-"
     summary = str(match.get("status") or "")
 
-    head = f"{phase}  {fmt}"
+    # Avoid Metrov-reserved names as data ids (e.g. flip conflicts with tile flip=).
+    cstatus = f"{phase}  {fmt}"
     # Bold block on front: match + both score lines + result (≤3 data sources).
-    scores = "\n".join(
+    cscores = "\n".join(
         [
             title,
             f"{team1}  {score1} ({overs1})",
@@ -541,15 +542,19 @@ def flatten(
             summary,
         ]
     )
-    # One flip string so both lines share one marquee (stays aligned).
-    flip = "\n".join([others[0] or "-", others[1] or "-"])
-    front = "\n".join([head, scores])
-    back = flip
+    # One string so both other-match lines share one marquee (stays aligned).
+    cothers = "\n".join([others[0] or "-", others[1] or "-"])
+    front = "\n".join([cstatus, cscores])
+    back = cothers
 
     return {
-        "head": head,
-        "scores": scores,
-        "flip": flip,
+        "cstatus": cstatus,
+        "cscores": cscores,
+        "cothers": cothers,
+        # Aliases kept for debugging / old tiles
+        "head": cstatus,
+        "scores": cscores,
+        "flip": cothers,
         "front": front,
         "back": back,
         "status": phase,
@@ -582,16 +587,19 @@ def flatten(
 
 def empty_payload(reason: str, api_info: dict | None = None) -> dict:
     api_info = api_info or {}
-    head = "NONE"
-    scores = "\n".join(["No match", "-/-", "-/-", reason])
-    flip = "\n".join(["-", "-"])
-    front = "\n".join([head, scores])
+    cstatus = "NONE"
+    cscores = "\n".join(["No match", "-/-", "-/-", reason])
+    cothers = "\n".join(["-", "-"])
+    front = "\n".join([cstatus, cscores])
     return {
-        "head": head,
-        "scores": scores,
-        "flip": flip,
+        "cstatus": cstatus,
+        "cscores": cscores,
+        "cothers": cothers,
+        "head": cstatus,
+        "scores": cscores,
+        "flip": cothers,
         "front": front,
-        "back": flip,
+        "back": cothers,
         "status": "NONE",
         "match": "No match",
         "detail": reason,
