@@ -1,4 +1,7 @@
 {
+  "head": "COMPLETED  T20",
+  "scores": "India vs Sri Lanka\nIND  191/8 (20)\nSL  161/7 (20)\nIndia won by 30 runs",
+  "flip": "IND vs SL · India won by 5 wkts\nRSAW vs INDW · India Women won by 154 runs",
   "front": "COMPLETED  T20\nIndia vs Sri Lanka\nIND  191/8 (20)\nSL  161/7 (20)\nIndia won by 30 runs",
   "back": "IND vs SL · India won by 5 wkts\nRSAW vs INDW · India Women won by 154 runs",
   "status": "COMPLETED",
@@ -19,14 +22,11 @@
   "venue": "Barabati Stadium, Cuttack",
   "preference": "india_men_intl",
   "match_id": "4378018d-3ba6-4874-b018-1f089118577c",
-  "updated": "2026-12-25T13:50:26Z",
+  "updated": "2026-12-25T14:07:54Z",
   "matchEnded": true,
   "mode": "discovery",
   "source": "cricapi",
-  "hitsToday": 88,
+  "hitsToday": 91,
   "hitsLimit": 100,
-  "totalRows": 72,
-  "head": "COMPLETED  T20",
-  "scores": "India vs Sri Lanka\nIND  191/8 (20)\nSL  161/7 (20)\nIndia won by 30 runs",
-  "flip": "IND vs SL · India won by 5 wkts\nRSAW vs INDW · India Women won by 154 runs"
+  "totalRows": 72
 }
