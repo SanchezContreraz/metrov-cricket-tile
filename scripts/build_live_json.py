@@ -89,11 +89,13 @@ def save_state(state: dict) -> None:
     STATE_PATH.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def can_afford(info: dict, cost: int) -> bool:
+def can_afford(info: dict, cost: int, reserve: int | None = None) -> bool:
     remaining = hits_remaining(info)
     if remaining is None:
         return True
-    return remaining >= cost + HIT_RESERVE
+    if reserve is None:
+        reserve = HIT_RESERVE
+    return remaining >= cost + reserve
 
 
 def hits_remaining(info: dict) -> int | None:
@@ -138,15 +140,18 @@ def http_get_json(url: str, timeout: int = 45) -> dict:
         return json.loads(completed.stdout)
 
 
-def fetch_all_matches(api_key: str) -> tuple[list[dict], dict]:
+def fetch_all_matches(api_key: str, reserve: int | None = None) -> tuple[list[dict], dict]:
     matches: list[dict] = []
     info: dict = {}
     offset = 0
     seen_ids: set[str] = set()
+    if reserve is None:
+        reserve = HIT_RESERVE
 
     while True:
         remaining = hits_remaining(info)
-        if remaining is not None and remaining <= HIT_RESERVE:
+        # Before the first page, info is empty — always attempt at least one page.
+        if info and remaining is not None and remaining <= reserve:
             break
 
         qs = urllib.parse.urlencode({"apikey": api_key, "offset": offset})
@@ -196,6 +201,10 @@ def needs_discovery(state: dict, previous: dict) -> bool:
     if previous.get("status") in {"COMPLETED", "NONE", "UNKNOWN"}:
         return True
     if previous.get("matchEnded") is True:
+        return True
+    # Old pins that completed-front would reject (domestic/WPL).
+    pref = str(previous.get("preference") or "")
+    if pref in {"indian_domestic", "mi_wpl", "wpl"}:
         return True
     last = parse_iso(str(state.get("last_discovery") or ""))
     now = datetime.now(timezone.utc)
@@ -789,10 +798,20 @@ def main() -> int:
         str(previous.get("other2") or "-"),
     ]
 
+    # If we're stuck on a completed domestic/WPL front, spend remaining hits to repick.
+    bad_completed_front = str(previous.get("preference") or "") in {
+        "indian_domestic",
+        "mi_wpl",
+        "wpl",
+    } and str(previous.get("status") or "") == "COMPLETED"
+    discover_reserve = 0 if bad_completed_front else HIT_RESERVE
+
     try:
-        if needs_discovery(state, previous) and can_afford(info, LIST_PAGE_HIT_COST):
+        if needs_discovery(state, previous) and can_afford(
+            info, LIST_PAGE_HIT_COST, reserve=discover_reserve
+        ):
             mode = "discovery"
-            matches, info = fetch_all_matches(api_key)
+            matches, info = fetch_all_matches(api_key, reserve=discover_reserve)
             chosen, pref_id = pick_match(matches, cfg)
             state["last_discovery"] = utc_now()
             if chosen:
@@ -802,12 +821,28 @@ def main() -> int:
             pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
             if not pinned:
                 mode = "discovery"
-                matches, info = fetch_all_matches(api_key)
+                matches, info = fetch_all_matches(api_key, reserve=discover_reserve)
                 chosen, pref_id = pick_match(matches, cfg)
                 state["last_discovery"] = utc_now()
                 if chosen:
                     state["pinned_match_id"] = str(chosen.get("id") or "")
-            elif not can_afford(info, INFO_HIT_COST):
+            elif not can_afford(info, INFO_HIT_COST, reserve=discover_reserve):
+                # Never keep serving an excluded completed-front match.
+                if bad_completed_front:
+                    print(
+                        "Hit budget low; clearing excluded completed front from live.json",
+                        file=sys.stderr,
+                    )
+                    write_json(
+                        OUT_PATH,
+                        empty_payload(
+                            "Waiting for intl/IPL (hit budget)",
+                            {**info, "_mode": "budget-clear"},
+                        ),
+                    )
+                    state["pinned_match_id"] = ""
+                    save_state(state)
+                    return 0
                 print("Hit budget too low; keeping previous live.json", file=sys.stderr)
                 save_state(state)
                 return 0
@@ -825,14 +860,27 @@ def main() -> int:
                         state["pinned_match_id"] = str(chosen.get("id") or "")
                 else:
                     chosen = data
-                    # Keep preference label from prior discovery when refreshing.
-                    if previous.get("match_id") == pinned and previous.get("preference"):
-                        pref_id = str(previous.get("preference"))
+                    phase = match_phase(chosen)
+                    if phase == "COMPLETED":
+                        # Completed front rules: intl → IPL; drop domestic/WPL pins now.
+                        cr, cid = classify_rank_completed_front(chosen, cfg)
+                        if cr >= 999:
+                            state["pinned_match_id"] = ""
+                            matches, info = fetch_all_matches(api_key)
+                            mode = "discovery-completed-repick"
+                            chosen, pref_id = pick_match(matches, cfg)
+                            state["last_discovery"] = utc_now()
+                            if chosen:
+                                state["pinned_match_id"] = str(chosen.get("id") or "")
+                        else:
+                            pref_id = cid
+                            state["pinned_match_id"] = ""
                     else:
-                        _, pref_id = classify_rank(chosen, cfg)
-                    # If the pinned match finished, clear pin so the next run rediscovers.
-                    if match_phase(chosen) == "COMPLETED":
-                        state["pinned_match_id"] = ""
+                        # Keep preference label from prior discovery when refreshing LIVE.
+                        if previous.get("match_id") == pinned and previous.get("preference"):
+                            pref_id = str(previous.get("preference"))
+                        else:
+                            _, pref_id = classify_rank(chosen, cfg)
     except (
         urllib.error.URLError,
         urllib.error.HTTPError,
