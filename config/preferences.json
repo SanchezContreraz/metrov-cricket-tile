@@ -11,6 +11,16 @@
     { "id": "indian_domestic", "label": "Indian domestic (Ranji / Duleep / Irani / Vijay Hazare / SMA)", "rank": 9 },
     { "id": "intl_womens", "label": "International women's", "rank": 10 }
   ],
+  "completed_front_priority": [
+    { "id": "india_men_intl", "label": "India men international", "rank": 1 },
+    { "id": "india_intl_others", "label": "India U19 / A / Women / Rising (international)", "rank": 2 },
+    { "id": "intl_major", "label": "International men: AUS ENG SA NZ WI SL AFG", "rank": 3 },
+    { "id": "intl_other", "label": "International men: BAN ZIM IRE …", "rank": 4 },
+    { "id": "intl_womens", "label": "International women's", "rank": 5 },
+    { "id": "mumbai_indians", "label": "Mumbai Indians (IPL)", "rank": 6 },
+    { "id": "ipl", "label": "Other IPL teams", "rank": 7 }
+  ],
+  "completed_front_exclude": ["indian_domestic", "mi_wpl", "wpl"],
   "ipl_teams": [
     "Mumbai Indians",
     "Chennai Super Kings",

@@ -11,6 +11,8 @@ CricketData (Lifetime Free, 100 hits/day)
 
 ## Preference order
 
+### LIVE (front)
+
 1. India men international  
 2. Mumbai Indians (IPL)  
 3. India international others (U19 / A / Women / Rising)  
@@ -22,7 +24,19 @@ CricketData (Lifetime Free, 100 hits/day)
 9. Indian domestic only: Ranji, Duleep, Irani, Vijay Hazare, Syed Mushtaq Ali  
 10. International women's  
 
-Local / club / soft leagues are **excluded**. Within allowed matches, **LIVE** beats **COMPLETED** (upcoming is not shown). Edit `config/preferences.json` to tune markers.
+### COMPLETED front (when nothing is LIVE)
+
+International (men + women) first, then IPL. **Domestic and WPL are not shown** on the front tile.
+
+1. India men international  
+2. India U19 / A / Women / Rising  
+3. Major intl men (AUS, ENG, SA, NZ, WI, SL, AFG)  
+4. Other intl men  
+5. Other international women's  
+6. Mumbai Indians (IPL)  
+7. Other IPL  
+
+Local / club / soft leagues are **excluded**. **LIVE** always beats **COMPLETED** (upcoming is not shown). Edit `config/preferences.json` to tune markers.
 
 ## One-time setup
 

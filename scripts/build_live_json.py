@@ -378,7 +378,7 @@ def is_allowed_match(match: dict, cfg: dict) -> bool:
 
 
 def classify_rank(match: dict, cfg: dict) -> tuple[int, str]:
-    """Return preference rank. Rank 999 = excluded (local / out of scope)."""
+    """LIVE preference rank. Rank 999 = excluded (local / out of scope)."""
     blob = team_blob(match) + " " + series_blob(match)
     if not is_allowed_match(match, cfg):
         return 999, "excluded"
@@ -421,6 +421,44 @@ def classify_rank(match: dict, cfg: dict) -> tuple[int, str]:
     # 10 International women's (non-India; India Women is rank 3)
     if is_intl_womens(blob, match, cfg):
         return 10, "intl_womens"
+
+    return 999, "excluded"
+
+
+def classify_rank_completed_front(match: dict, cfg: dict) -> tuple[int, str]:
+    """Front tile when no LIVE: International (men+women) → IPL; never domestic/WPL."""
+    blob = team_blob(match) + " " + series_blob(match)
+    if not is_allowed_match(match, cfg):
+        return 999, "excluded"
+    # Never show domestic (or WPL) on completed front.
+    if is_indian_domestic(blob, cfg) or is_wpl(blob, cfg):
+        return 999, "excluded"
+
+    # --- Internationals first ---
+    if is_india_men_intl(blob, match, cfg):
+        return 1, "india_men_intl"
+    if is_india_others(blob, cfg) and not is_ipl(blob, cfg):
+        return 2, "india_intl_others"
+    if (
+        not is_womens_match(blob)
+        and has_any_nation(blob, cfg.get("intl_major_nations") or [])
+        and looks_international(blob, match)
+    ):
+        return 3, "intl_major"
+    if (
+        not is_womens_match(blob)
+        and has_any_nation(blob, cfg.get("intl_other_nations") or [])
+        and looks_international(blob, match)
+    ):
+        return 4, "intl_other"
+    if is_intl_womens(blob, match, cfg):
+        return 5, "intl_womens"
+
+    # --- Then IPL ---
+    if is_mumbai_indians_ipl(blob, cfg):
+        return 6, "mumbai_indians"
+    if is_ipl(blob, cfg):
+        return 7, "ipl"
 
     return 999, "excluded"
 
@@ -629,21 +667,25 @@ def empty_payload(reason: str, api_info: dict | None = None) -> dict:
 
 
 def rank_displayable(matches: list[dict], cfg: dict) -> list[tuple[dict, str]]:
-    """LIVE by preference first; if none, COMPLETED by preference (newest within a tier).
+    """LIVE by live preference; if none, COMPLETED front = intl → IPL (no domestic).
 
-    Upcoming and excluded (local/out-of-scope) matches are skipped.
+    Upcoming and excluded matches are skipped. Flip/other matches still use
+    classify_rank via pick_other_matches.
     """
     live: list[tuple[int, str, dict, str]] = []
     completed: list[tuple[int, str, dict, str]] = []
     for match in matches:
         phase = match_phase(match)
-        pref_rank, pref_id = classify_rank(match, cfg)
-        if pref_rank >= 999:
-            continue
         dt = str(match.get("dateTimeGMT") or match.get("date") or "")
         if phase == "LIVE":
+            pref_rank, pref_id = classify_rank(match, cfg)
+            if pref_rank >= 999:
+                continue
             live.append((pref_rank, dt, match, pref_id))
         elif phase == "COMPLETED":
+            pref_rank, pref_id = classify_rank_completed_front(match, cfg)
+            if pref_rank >= 999:
+                continue
             completed.append((pref_rank, dt, match, pref_id))
 
     if live:
