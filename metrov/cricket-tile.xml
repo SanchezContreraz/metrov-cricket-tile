@@ -1,7 +1,7 @@
 <!--
   MetroV: at most 3 <data> fetches.
-  Do NOT use id/path names like "flip" or "head" — they clash with tile builtins
-  and the bind stays on defaults (Loading / -).
+  Use safe data ids (not "flip" / "head") — those clash with builtins.
+  path= still points at live.json keys that already exist on Pages.
 
   Paste this whole block into MetroV custom tile code.
 -->
@@ -9,15 +9,15 @@
       tap="url:https://www.cricbuzz.com/">
   <data id="cstatus"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
-        path="cstatus"
+        path="head"
         every="15m"/>
   <data id="cscores"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
-        path="cscores"
+        path="scores"
         every="15m"/>
   <data id="cothers"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
-        path="cothers"
+        path="flip"
         every="15m"/>
 
   <face size="wide" pad="10" gap="6" justify="start">
