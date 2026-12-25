@@ -531,13 +531,12 @@ def flatten(
     fmt = str(match.get("matchType") or "").upper() or "-"
     summary = str(match.get("status") or "")
 
-    # MetroV allows at most 3 <data> fetches, so we pre-format tile faces.
+    # Compact multiline for MetroV wide tile (large title roles clip; keep ≤4 lines).
     front = "\n".join(
         [
             f"{phase}  {fmt}",
             title,
-            f"{team1}  {score1} ({overs1})",
-            f"{team2}  {score2} ({overs2})",
+            f"{team1} {score1} ({overs1})  ·  {team2} {score2} ({overs2})",
             summary,
         ]
     )
@@ -576,7 +575,7 @@ def flatten(
 
 def empty_payload(reason: str, api_info: dict | None = None) -> dict:
     api_info = api_info or {}
-    front = "\n".join(["NONE", "No match", "-/-", "-/-", reason])
+    front = "\n".join(["NONE", "No match", "-/-  ·  -/-", reason])
     back = "\n".join(["-", "-"])
     return {
         "front": front,
@@ -663,8 +662,8 @@ def compact_score_line(match: dict) -> str:
     if phase == "LIVE":
         return f"LIVE {s1} {score1} · {s2} {score2}"
     status = str(match.get("status") or "Done")
-    short_status = status if len(status) <= 42 else status[:39] + "…"
-    return f"{s1} vs {s2} — {short_status}"
+    short_status = status if len(status) <= 36 else status[:33] + "…"
+    return f"{s1} vs {s2} · {short_status}"
 
 
 def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict, limit: int = 2) -> list[str]:

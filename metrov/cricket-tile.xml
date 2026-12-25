@@ -1,8 +1,9 @@
 <!--
-  MetroV allows at most 3 <data> sources per tile.
-  We fetch only 2 pre-formatted strings: front + back.
+  MetroV: at most 3 <data> fetches.
+  front = primary match (multiline)
+  other1 / other2 = flip face (one row each — avoids crop)
 
-  Your Pages URL is already filled for SanchezContreraz.
+  Paste this whole block into MetroV custom tile code.
 -->
 <tile flip="peekUp" every="8s"
       tap="url:https://www.cricbuzz.com/">
@@ -10,20 +11,23 @@
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
         path="front"
         every="15m"/>
-  <data id="back"
+  <data id="other1"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
-        path="back"
+        path="other1"
+        every="15m"/>
+  <data id="other2"
+        url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
+        path="other2"
         every="15m"/>
 
-  <!-- Face 1: primary match -->
-  <face size="wide" pad="12" justify="between">
-    <text role="title" lines="6" scroll="true">{front | default "Loading…"}</text>
+  <!-- Face 1: primary match — compact size so all lines fit -->
+  <face size="wide" pad="10" gap="2" justify="start">
+    <text size="15" lines="5">{front | default "Loading…"}</text>
   </face>
 
-  <!-- Face 2: other matches -->
-  <face size="wide" bg="accent" pad="12" justify="between">
-    <text size="12" weight="bold" case="upper">other matches</text>
-    <text role="subtitle" lines="6" scroll="true">{back | default "-"}</text>
-    <caption>tap → cricbuzz</caption>
+  <!-- Face 2: two other matches — no header/caption (tap is on the tile) -->
+  <face size="wide" bg="accent" pad="10" gap="8" justify="evenly">
+    <text size="16" weight="bold" lines="2" scroll="true">{other1 | default "-"}</text>
+    <text size="16" weight="bold" lines="2" scroll="true">{other2 | default "-"}</text>
   </face>
 </tile>
