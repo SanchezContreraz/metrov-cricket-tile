@@ -682,7 +682,8 @@ def compact_score_line(match: dict) -> str:
     if phase == "LIVE":
         return f"LIVE {s1} {score1} · {s2} {score2}"
     status = str(match.get("status") or "Done")
-    short_status = status if len(status) <= 36 else status[:33] + "…"
+    # Keep flip lines short so a wide tile can show both without heavy crop.
+    short_status = status if len(status) <= 28 else status[:25] + "…"
     return f"{s1} vs {s2} · {short_status}"
 
 

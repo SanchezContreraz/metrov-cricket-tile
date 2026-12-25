@@ -1,7 +1,6 @@
 <!--
   MetroV: at most 3 <data> fetches.
-  Use safe data ids (not "flip" / "head") — those clash with builtins.
-  path= still points at live.json keys that already exist on Pages.
+  Flip: lines="2" + smaller type (lines="4" + header was vertically cropping the marquee).
 
   Paste this whole block into MetroV custom tile code.
 -->
@@ -25,8 +24,8 @@
     <text size="15" weight="bold" lines="4">{cscores | default "Loading…"}</text>
   </face>
 
-  <face size="wide" bg="accent" pad="10" gap="8" justify="start">
-    <text size="12" weight="bold" case="upper">other matches</text>
-    <text size="15" lines="4" scroll="true">{cothers | default "-"}</text>
+  <face size="wide" bg="accent" pad="8" gap="4" justify="center">
+    <text size="10" weight="bold" case="upper">other matches</text>
+    <text size="12" lines="2" scroll="true">{cothers | default "-"}</text>
   </face>
 </tile>
