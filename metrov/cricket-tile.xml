@@ -1,0 +1,48 @@
+<!--
+  MetroV custom flip tile (2 faces).
+  1) Primary match — LIVE by preference, else COMPLETED by preference
+  2) Other matches — same selection rules
+
+  Tap opens Cricbuzz. Replace YOUR_USER in the data URLs after enabling Pages.
+-->
+<tile flip="peekUp" every="8s"
+      tap="url:https://www.cricbuzz.com/">
+  <data id="status"  url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="status"  every="15m"/>
+  <data id="match"   url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="match"   every="15m"/>
+  <data id="format"  url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="format"  every="15m"/>
+  <data id="team1"   url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="team1"   every="15m"/>
+  <data id="score1"  url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="score1"  every="15m"/>
+  <data id="overs1"  url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="overs1"  every="15m"/>
+  <data id="team2"   url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="team2"   every="15m"/>
+  <data id="score2"  url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="score2"  every="15m"/>
+  <data id="overs2"  url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="overs2"  every="15m"/>
+  <data id="summary" url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="summary" every="15m"/>
+  <data id="other1"  url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="other1"  every="15m"/>
+  <data id="other2"  url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="other2"  every="15m"/>
+  <data id="other3"  url="https://YOUR_USER.github.io/metrov-cricket-tile/live.json" path="other3"  every="15m"/>
+
+  <!-- Face 1: primary scoreboard -->
+  <face size="wide" pad="12" justify="between">
+    <row gap="8" justify="between">
+      <text size="12" weight="bold" case="upper" color="accent">{status | default "..."}</text>
+      <text size="12" color="quiet">{format | default ""}</text>
+    </row>
+    <text role="title" lines="2">{match | default "No match"}</text>
+    <column gap="6">
+      <text size="20" weight="bold" scroll="true">{team1 | default "-"}  {score1 | default "-/-"}  ({overs1 | default "-"})</text>
+      <text size="20" weight="bold" scroll="true">{team2 | default "-"}  {score2 | default "-/-"}  ({overs2 | default "-"})</text>
+    </column>
+    <caption lines="2">{summary | default ""}</caption>
+  </face>
+
+  <!-- Face 2: other matches -->
+  <face size="wide" bg="accent" pad="12" justify="between">
+    <text size="12" weight="bold" case="upper">other matches</text>
+    <column gap="8">
+      <text role="subtitle" lines="2" scroll="true">{other1 | default "-"}</text>
+      <text role="subtitle" lines="2" scroll="true">{other2 | default "-"}</text>
+      <text role="subtitle" lines="2" scroll="true">{other3 | default "-"}</text>
+    </column>
+    <caption>tap → cricbuzz</caption>
+  </face>
+</tile>

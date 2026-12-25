@@ -1,0 +1,46 @@
+name: Update live.json
+
+on:
+  schedule:
+    # Every 15 minutes. Most runs use match_info (~1 hit) against a pinned match.
+    # Rare discovery/scorecard runs stay within the free 100 hits/day budget.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "config/**"
+      - ".github/workflows/update-live.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build flat live.json
+        env:
+          CRICAPI_KEY: ${{ secrets.CRICAPI_KEY }}
+        run: python3 scripts/build_live_json.py
+
+      - name: Commit and push if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/live.json docs/state.json
+          if git diff --staged --quiet; then
+            echo "No change to docs/live.json or docs/state.json"
+          else
+            git commit -m "chore: refresh cricket live.json"
+            git push
+          fi

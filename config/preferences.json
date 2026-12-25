@@ -1,0 +1,126 @@
+{
+  "priority": [
+    {
+      "id": "india",
+      "label": "India (men senior)",
+      "rank": 1
+    },
+    {
+      "id": "mumbai_indians",
+      "label": "Mumbai Indians",
+      "rank": 2
+    },
+    {
+      "id": "india_others",
+      "label": "India Others (A, Women, U19)",
+      "rank": 3
+    },
+    {
+      "id": "other_ipl",
+      "label": "Other IPL teams",
+      "rank": 4
+    },
+    {
+      "id": "australia",
+      "label": "Australia",
+      "rank": 5
+    },
+    {
+      "id": "england",
+      "label": "England",
+      "rank": 6
+    },
+    {
+      "id": "south_africa",
+      "label": "South Africa",
+      "rank": 7
+    },
+    {
+      "id": "wpl",
+      "label": "WPL",
+      "rank": 8
+    },
+    {
+      "id": "indian_domestic",
+      "label": "Indian domestic",
+      "rank": 9
+    },
+    {
+      "id": "associate_international",
+      "label": "Associate international teams",
+      "rank": 10
+    },
+    {
+      "id": "womens_international",
+      "label": "Women's international",
+      "rank": 11
+    },
+    {
+      "id": "other",
+      "label": "Everything else",
+      "rank": 99
+    }
+  ],
+  "ipl_teams": [
+    "Mumbai Indians",
+    "Chennai Super Kings",
+    "Royal Challengers Bengaluru",
+    "Royal Challengers Bangalore",
+    "Kolkata Knight Riders",
+    "Delhi Capitals",
+    "Sunrisers Hyderabad",
+    "Rajasthan Royals",
+    "Punjab Kings",
+    "Gujarat Titans",
+    "Lucknow Super Giants"
+  ],
+  "ipl_aliases": [
+    "MI",
+    "CSK",
+    "RCB",
+    "KKR",
+    "DC",
+    "SRH",
+    "RR",
+    "PBKS",
+    "GT",
+    "LSG"
+  ],
+  "wpl_markers": [
+    "WPL",
+    "Women's Premier League",
+    "Womens Premier League"
+  ],
+  "indian_domestic_markers": [
+    "Vijay Hazare",
+    "Ranji",
+    "Syed Mushtaq",
+    "Irani Cup",
+    "Duleep",
+    "Deodhar",
+    "CK Nayudu",
+    "Col. C K Nayudu",
+    "Vinoo Mankad",
+    "Cooch Behar",
+    "Vizzy Trophy",
+    "Inter State",
+    "Senior Women's",
+    "Indian Softball",
+    "Softball Cricket League",
+    "Domestic"
+  ],
+  "full_member_nations": [
+    "Afghanistan",
+    "Australia",
+    "Bangladesh",
+    "England",
+    "India",
+    "Ireland",
+    "New Zealand",
+    "Pakistan",
+    "South Africa",
+    "Sri Lanka",
+    "West Indies",
+    "Zimbabwe"
+  ]
+}
