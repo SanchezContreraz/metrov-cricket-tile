@@ -11,19 +11,18 @@ CricketData (Lifetime Free, 100 hits/day)
 
 ## Preference order
 
-1. India (men senior)  
-2. Mumbai Indians  
-3. India Others (A / Women / U19)  
+1. India men international  
+2. Mumbai Indians (IPL)  
+3. India international others (U19 / A / Women / Rising)  
 4. Other IPL teams  
-5. Australia  
-6. England  
-7. South Africa  
-8. WPL  
-9. Indian domestic  
-10. Associate international teams  
-11. Women’s international  
+5. Mumbai Indians (WPL)  
+6. International: AUS, ENG, SA, NZ, WI, SL, AFG  
+7. Other WPL teams  
+8. International: BAN, ZIM, IRE, CAN, NAM, NEP, NED, SCO, UAE, USA  
+9. Indian domestic only: Ranji, Duleep, Irani, Vijay Hazare, Syed Mushtaq Ali  
+10. International women's  
 
-Within that, **LIVE** beats **UPCOMING** beats **COMPLETED**. Edit `config/preferences.json` to tune markers.
+Local / club / soft leagues are **excluded**. Within allowed matches, **LIVE** beats **COMPLETED** (upcoming is not shown). Edit `config/preferences.json` to tune markers.
 
 ## One-time setup
 
@@ -84,10 +83,12 @@ cat docs/live.json
 
 ## Flip tile layout (2 faces)
 
-| Face | Fields |
-|------|--------|
-| 1 — Primary | `status`, `match`, scores, `summary` |
-| 2 — Other matches | `other1`, `other2`, `other3` |
+MetroV allows **at most 3 `<data>` fetches** per tile, so the feed exposes two ready-made strings:
+
+| Face | JSON field | Content |
+|------|------------|---------|
+| 1 — Primary | `front` | status, match, both scores, summary |
+| 2 — Other matches | `back` | up to 3 other match lines |
 
 Tap opens [Cricbuzz](https://www.cricbuzz.com/).
 

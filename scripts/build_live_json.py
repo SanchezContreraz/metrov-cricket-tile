@@ -226,154 +226,203 @@ def contains_any(haystack: str, needles: list[str]) -> bool:
     return any(norm(n) in haystack for n in needles if n)
 
 
-def is_india_senior_men(blob: str) -> bool:
-    if "india a" in blob or "india women" in blob or "india womens" in blob:
-        return False
-    if "india u19" in blob or "india under-19" in blob or "india under 19" in blob:
-        return False
-    if re.search(r"\bind[- ]?w\b", blob):
-        return False
-    # Men's senior: plain India / IND, not clearly a youth/women/A side.
-    if re.search(r"\bindia\b", blob) or re.search(r"\bind\b", blob):
-        # Exclude common non-senior phrases already handled; also IND-W style.
-        if "women" in blob or "u19" in blob or "under-19" in blob or " under 19" in blob:
-            return False
-        if re.search(r"\bindia a\b", blob) or re.search(r"\bind[- ]?a\b", blob):
-            return False
-        return True
-    return False
+def is_nation(blob: str, nation: str) -> bool:
+    n = norm(nation)
+    if n == "uae":
+        return "uae" in blob or "united arab emirates" in blob
+    if n in {"usa", "united states"}:
+        return bool(re.search(r"\b(usa|united states|united states of america)\b", blob))
+    if n == "west indies":
+        return "west indies" in blob or re.search(r"\bwi\b", blob) is not None
+    if n == "new zealand":
+        return "new zealand" in blob or re.search(r"\bnz\b", blob) is not None
+    if n == "south africa":
+        return "south africa" in blob or re.search(r"\bsa\b", blob) is not None
+    if n == "sri lanka":
+        return "sri lanka" in blob or re.search(r"\bsl\b", blob) is not None
+    return bool(re.search(rf"\b{re.escape(n)}\b", blob))
 
 
-def is_india_others(blob: str) -> bool:
-    markers = [
-        "india a",
-        "india women",
-        "india womens",
-        "india women's",
-        "india u19",
-        "india under-19",
-        "india under 19",
-        "ind-a",
-        "ind a",
-        "ind-w",
-        "ind w",
-    ]
-    return contains_any(blob, markers) or (
-        "india" in blob and ("women" in blob or "u19" in blob or " under-19" in blob)
-    )
-
-
-def is_mumbai_indians(blob: str) -> bool:
-    return "mumbai indians" in blob or re.search(r"\bmi\b", blob) is not None
-
-
-def is_other_ipl(blob: str, cfg: dict) -> bool:
-    if "ipl" in blob or "indian premier league" in blob:
-        return True
-    if contains_any(blob, cfg.get("ipl_teams") or []):
-        return True
-    # Alias match only when IPL context is plausible to avoid DC/RR false positives.
-    if "premier league" in blob or "ipl" in blob:
-        return contains_any(blob, cfg.get("ipl_aliases") or [])
-    return contains_any(blob, [t for t in (cfg.get("ipl_teams") or []) if t != "Mumbai Indians"])
+def has_any_nation(blob: str, nations: list[str]) -> bool:
+    return any(is_nation(blob, n) for n in nations)
 
 
 def is_wpl(blob: str, cfg: dict) -> bool:
     return contains_any(blob, cfg.get("wpl_markers") or [])
 
 
+def is_ipl(blob: str, cfg: dict) -> bool:
+    if contains_any(blob, cfg.get("ipl_markers") or []):
+        return True
+    if is_wpl(blob, cfg):
+        return False
+    # Team-name hit only with IPL context, or explicit IPL team + premier league.
+    if contains_any(blob, cfg.get("ipl_teams") or []) and (
+        "ipl" in blob or "indian premier league" in blob or "premier league" in blob
+    ):
+        return True
+    return False
+
+
 def is_indian_domestic(blob: str, cfg: dict) -> bool:
     return contains_any(blob, cfg.get("indian_domestic_markers") or [])
 
 
-def is_nation(blob: str, nation: str) -> bool:
-    n = norm(nation)
-    return bool(re.search(rf"\b{re.escape(n)}\b", blob))
+def is_blocked_local(blob: str, cfg: dict) -> bool:
+    if contains_any(blob, cfg.get("blocklist_markers") or []):
+        # Don't block if it's clearly IPL/WPL/allowed domestic/international.
+        if is_ipl(blob, cfg) or is_wpl(blob, cfg) or is_indian_domestic(blob, cfg):
+            return False
+        return True
+    return False
 
 
-def is_womens_international(blob: str, cfg: dict) -> bool:
-    if "women" not in blob and "womens" not in blob and "women's" not in blob:
-        return False
-    if is_wpl(blob, cfg) or is_indian_domestic(blob, cfg):
-        return False
-    return True
-
-
-def is_associate_international(blob: str, cfg: dict) -> bool:
-    full = [norm(x) for x in (cfg.get("full_member_nations") or [])]
-    # Treat as associate if any non-full-member national side appears and it looks international.
-    internationalish = any(
-        x in blob
-        for x in ["t20i", "odi", "test", "tour of", "tri-series", "world cup", "qualifier", "asia cup"]
-    )
-    if not internationalish and " vs " not in blob and " v " not in blob:
-        # still allow if name looks like nation vs nation from team list
+def looks_international(blob: str, match: dict) -> bool:
+    mt = norm(str(match.get("matchType") or ""))
+    if mt in {"test", "odi", "t20", "t20i"}:
+        # Franchise leagues also use t20 — require national/tour cues or nation names.
         pass
-
-    # Heuristic: match involves known associate names commonly in CricAPI.
-    associates = [
-        "nepal",
-        "uae",
-        "united arab emirates",
-        "oman",
-        "namibia",
-        "scotland",
-        "netherlands",
-        "usa",
-        "united states",
-        "canada",
-        "thailand",
-        "uganda",
-        "kenya",
-        "hong kong",
-        "singapore",
-        "malaysia",
-        "papua new guinea",
-        "png",
-        "jersey",
-        "guernsey",
-        "italy",
-        "germany",
-        "philippines",
-        "kuwait",
-        "bahrain",
-        "qatar",
-        "saudi",
-        "uzbekistan",
-        "bhutan",
-        "maldives",
+    cues = [
+        "tour of",
+        "world cup",
+        "world cup qualifier",
+        "champions trophy",
+        "asia cup",
+        "tri-series",
+        "tri series",
+        "bilateral",
+        "t20i",
+        "odi series",
+        "test series",
+        "test match",
+        "women's odi",
+        "womens odi",
+        "women's t20",
+        "womens t20",
     ]
-    has_associate = contains_any(blob, associates)
-    has_full = any(n in blob for n in full)
-    return has_associate and (internationalish or not is_indian_domestic(blob, cfg))
+    if contains_any(blob, cues):
+        return True
+    # Nation vs nation in the title.
+    return " tour " in blob or " vs " in blob or " v " in blob
+
+
+def is_india_others(blob: str, cfg: dict) -> bool:
+    if contains_any(blob, cfg.get("india_others_markers") or []):
+        return True
+    if "india" in blob and any(
+        x in blob for x in ("women", "u19", "under-19", "under 19", " rising", "india a", "ind-a", "ind a")
+    ):
+        return True
+    return False
+
+
+def is_womens_match(blob: str) -> bool:
+    return "women" in blob or "womens" in blob or "women's" in blob
+
+
+def is_intl_womens(blob: str, match: dict, cfg: dict) -> bool:
+    """Non-India women's internationals (India Women stays rank 3)."""
+    if is_wpl(blob, cfg) or is_ipl(blob, cfg) or is_indian_domestic(blob, cfg):
+        return False
+    if not is_womens_match(blob):
+        return False
+    if is_india_others(blob, cfg):
+        return False
+    return has_any_nation(blob, allowed_nations(cfg)) and looks_international(blob, match)
+
+
+def is_india_men_intl(blob: str, match: dict, cfg: dict) -> bool:
+    if is_ipl(blob, cfg) or is_wpl(blob, cfg) or is_indian_domestic(blob, cfg):
+        return False
+    if is_india_others(blob, cfg):
+        return False
+    if not (re.search(r"\bindia\b", blob) or re.search(r"\bind\b", blob)):
+        return False
+    if "women" in blob or "u19" in blob or "under-19" in blob or "india a" in blob:
+        return False
+    return looks_international(blob, match)
+
+
+def is_mumbai_indians_ipl(blob: str, cfg: dict) -> bool:
+    if is_wpl(blob, cfg):
+        return False
+    if not ("mumbai indians" in blob or re.search(r"\bmi\b", blob)):
+        return False
+    return is_ipl(blob, cfg) or "mumbai indians" in blob
+
+
+def is_mumbai_indians_wpl(blob: str, cfg: dict) -> bool:
+    if not is_wpl(blob, cfg):
+        return False
+    return "mumbai indians" in blob or re.search(r"\bmi\b", blob) is not None
+
+
+def allowed_nations(cfg: dict) -> list[str]:
+    return (
+        ["India"]
+        + list(cfg.get("intl_major_nations") or [])
+        + list(cfg.get("intl_other_nations") or [])
+    )
+
+
+def is_allowed_match(match: dict, cfg: dict) -> bool:
+    blob = team_blob(match) + " " + series_blob(match)
+    if is_blocked_local(blob, cfg):
+        return False
+    if is_ipl(blob, cfg) or is_wpl(blob, cfg) or is_indian_domestic(blob, cfg):
+        return True
+    # International involving an allowed nation.
+    if has_any_nation(blob, allowed_nations(cfg)) and looks_international(blob, match):
+        return True
+    return False
 
 
 def classify_rank(match: dict, cfg: dict) -> tuple[int, str]:
+    """Return preference rank. Rank 999 = excluded (local / out of scope)."""
     blob = team_blob(match) + " " + series_blob(match)
+    if not is_allowed_match(match, cfg):
+        return 999, "excluded"
 
-    if is_india_senior_men(blob) and not is_india_others(blob):
-        return 1, "india"
-    if is_mumbai_indians(blob) and not is_wpl(blob, cfg):
+    # 1 India men international
+    if is_india_men_intl(blob, match, cfg):
+        return 1, "india_men_intl"
+    # 2 Mumbai Indians (IPL)
+    if is_mumbai_indians_ipl(blob, cfg):
         return 2, "mumbai_indians"
-    if is_india_others(blob):
-        return 3, "india_others"
-    if is_other_ipl(blob, cfg) and not is_mumbai_indians(blob) and not is_wpl(blob, cfg):
-        return 4, "other_ipl"
-    if is_nation(blob, "australia") and "women" not in blob:
-        return 5, "australia"
-    if is_nation(blob, "england") and "women" not in blob:
-        return 6, "england"
-    if is_nation(blob, "south africa") and "women" not in blob:
-        return 7, "south_africa"
+    # 3 India U19 / A / Women / Rising (international, not WPL franchise)
+    if is_india_others(blob, cfg) and not is_wpl(blob, cfg) and not is_ipl(blob, cfg):
+        return 3, "india_intl_others"
+    # 4 Other IPL
+    if is_ipl(blob, cfg):
+        return 4, "ipl"
+    # 5 Mumbai Indians WPL
+    if is_mumbai_indians_wpl(blob, cfg):
+        return 5, "mi_wpl"
+    # 6 Major internationals (men)
+    if (
+        not is_womens_match(blob)
+        and has_any_nation(blob, cfg.get("intl_major_nations") or [])
+        and looks_international(blob, match)
+    ):
+        return 6, "intl_major"
+    # 7 Other WPL
     if is_wpl(blob, cfg):
-        return 8, "wpl"
+        return 7, "wpl"
+    # 8 Other internationals (men)
+    if (
+        not is_womens_match(blob)
+        and has_any_nation(blob, cfg.get("intl_other_nations") or [])
+        and looks_international(blob, match)
+    ):
+        return 8, "intl_other"
+    # 9 Allowed Indian domestic trophies
     if is_indian_domestic(blob, cfg):
         return 9, "indian_domestic"
-    if is_associate_international(blob, cfg) and "women" not in blob:
-        return 10, "associate_international"
-    if is_womens_international(blob, cfg):
-        return 11, "womens_international"
-    return 99, "other"
+    # 10 International women's (non-India; India Women is rank 3)
+    if is_intl_womens(blob, match, cfg):
+        return 10, "intl_womens"
+
+    return 999, "excluded"
 
 
 def match_phase(match: dict) -> str:
@@ -470,30 +519,48 @@ def flatten(
 
     score1, overs1 = format_innings(s1_obj)
     score2, overs2 = format_innings(s2_obj)
-    others = others or ["-", "-", "-"]
-    while len(others) < 3:
+    others = list(others or [])
+    while len(others) < 2:
         others.append("-")
+    others = others[:2]
 
     title = f"{t1} vs {t2}"
     name = str(match.get("name") or title)
+    team1 = short_name_for(match, t1)
+    team2 = short_name_for(match, t2)
+    fmt = str(match.get("matchType") or "").upper() or "-"
+    summary = str(match.get("status") or "")
+
+    # MetroV allows at most 3 <data> fetches, so we pre-format tile faces.
+    front = "\n".join(
+        [
+            f"{phase}  {fmt}",
+            title,
+            f"{team1}  {score1} ({overs1})",
+            f"{team2}  {score2} ({overs2})",
+            summary,
+        ]
+    )
+    back = "\n".join([others[0] or "-", others[1] or "-"])
 
     return {
+        "front": front,
+        "back": back,
         "status": phase,
         "match": title,
         "detail": name,
-        "format": str(match.get("matchType") or "").upper() or "-",
-        "team1": short_name_for(match, t1),
+        "format": fmt,
+        "team1": team1,
         "team1_name": t1,
         "score1": score1,
         "overs1": overs1,
-        "team2": short_name_for(match, t2),
+        "team2": team2,
         "team2_name": t2,
         "score2": score2,
         "overs2": overs2,
-        "summary": str(match.get("status") or ""),
+        "summary": summary,
         "other1": others[0] or "-",
         "other2": others[1] or "-",
-        "other3": others[2] or "-",
         "venue": str(match.get("venue") or ""),
         "preference": preference_id,
         "match_id": str(match.get("id") or ""),
@@ -509,7 +576,11 @@ def flatten(
 
 def empty_payload(reason: str, api_info: dict | None = None) -> dict:
     api_info = api_info or {}
+    front = "\n".join(["NONE", "No match", "-/-", "-/-", reason])
+    back = "\n".join(["-", "-"])
     return {
+        "front": front,
+        "back": back,
         "status": "NONE",
         "match": "No match",
         "detail": reason,
@@ -525,7 +596,6 @@ def empty_payload(reason: str, api_info: dict | None = None) -> dict:
         "summary": reason,
         "other1": "-",
         "other2": "-",
-        "other3": "-",
         "venue": "",
         "preference": "none",
         "match_id": "",
@@ -542,13 +612,15 @@ def empty_payload(reason: str, api_info: dict | None = None) -> dict:
 def rank_displayable(matches: list[dict], cfg: dict) -> list[tuple[dict, str]]:
     """LIVE by preference first; if none, COMPLETED by preference (newest within a tier).
 
-    Upcoming matches are skipped for tile display.
+    Upcoming and excluded (local/out-of-scope) matches are skipped.
     """
     live: list[tuple[int, str, dict, str]] = []
     completed: list[tuple[int, str, dict, str]] = []
     for match in matches:
         phase = match_phase(match)
         pref_rank, pref_id = classify_rank(match, cfg)
+        if pref_rank >= 999:
+            continue
         dt = str(match.get("dateTimeGMT") or match.get("date") or "")
         if phase == "LIVE":
             live.append((pref_rank, dt, match, pref_id))
@@ -595,7 +667,7 @@ def compact_score_line(match: dict) -> str:
     return f"{s1} vs {s2} — {short_status}"
 
 
-def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict, limit: int = 3) -> list[str]:
+def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict, limit: int = 2) -> list[str]:
     """Other live matches first (by preference), then completed (by preference)."""
     live: list[tuple[int, str, dict]] = []
     completed: list[tuple[int, str, dict]] = []
@@ -605,6 +677,8 @@ def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict, limit: i
             continue
         phase = match_phase(match)
         pref_rank, _ = classify_rank(match, cfg)
+        if pref_rank >= 999:
+            continue
         dt = str(match.get("dateTimeGMT") or match.get("date") or "")
         if phase == "LIVE":
             live.append((pref_rank, dt, match))
@@ -622,7 +696,7 @@ def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict, limit: i
             break
     while len(lines) < limit:
         lines.append("-")
-    return lines
+    return lines[:limit]
 
 
 def write_json(path: Path, payload: dict) -> None:
@@ -651,7 +725,6 @@ def main() -> int:
     others = [
         str(previous.get("other1") or "-"),
         str(previous.get("other2") or "-"),
-        str(previous.get("other3") or "-"),
     ]
 
     try:
@@ -722,7 +795,7 @@ def main() -> int:
 
     match_id = str(chosen.get("id") or "")
     if matches:
-        others = pick_other_matches(matches, match_id, cfg, limit=3)
+        others = pick_other_matches(matches, match_id, cfg, limit=2)
 
     info = {**info, "_mode": mode}
     payload = flatten(chosen, pref_id, info, others=others)

@@ -1,65 +1,15 @@
 {
   "priority": [
-    {
-      "id": "india",
-      "label": "India (men senior)",
-      "rank": 1
-    },
-    {
-      "id": "mumbai_indians",
-      "label": "Mumbai Indians",
-      "rank": 2
-    },
-    {
-      "id": "india_others",
-      "label": "India Others (A, Women, U19)",
-      "rank": 3
-    },
-    {
-      "id": "other_ipl",
-      "label": "Other IPL teams",
-      "rank": 4
-    },
-    {
-      "id": "australia",
-      "label": "Australia",
-      "rank": 5
-    },
-    {
-      "id": "england",
-      "label": "England",
-      "rank": 6
-    },
-    {
-      "id": "south_africa",
-      "label": "South Africa",
-      "rank": 7
-    },
-    {
-      "id": "wpl",
-      "label": "WPL",
-      "rank": 8
-    },
-    {
-      "id": "indian_domestic",
-      "label": "Indian domestic",
-      "rank": 9
-    },
-    {
-      "id": "associate_international",
-      "label": "Associate international teams",
-      "rank": 10
-    },
-    {
-      "id": "womens_international",
-      "label": "Women's international",
-      "rank": 11
-    },
-    {
-      "id": "other",
-      "label": "Everything else",
-      "rank": 99
-    }
+    { "id": "india_men_intl", "label": "India men international", "rank": 1 },
+    { "id": "mumbai_indians", "label": "Mumbai Indians (IPL)", "rank": 2 },
+    { "id": "india_intl_others", "label": "India U19 / A / Women / Rising (international)", "rank": 3 },
+    { "id": "ipl", "label": "Other IPL teams", "rank": 4 },
+    { "id": "mi_wpl", "label": "Mumbai Indians (WPL)", "rank": 5 },
+    { "id": "intl_major", "label": "International: AUS ENG SA NZ WI SL AFG", "rank": 6 },
+    { "id": "wpl", "label": "Other WPL teams", "rank": 7 },
+    { "id": "intl_other", "label": "International: BAN ZIM IRE CAN NAM NEP NED SCO UAE USA", "rank": 8 },
+    { "id": "indian_domestic", "label": "Indian domestic (Ranji / Duleep / Irani / Vijay Hazare / SMA)", "rank": 9 },
+    { "id": "intl_womens", "label": "International women's", "rank": 10 }
   ],
   "ipl_teams": [
     "Mumbai Indians",
@@ -74,53 +24,106 @@
     "Gujarat Titans",
     "Lucknow Super Giants"
   ],
-  "ipl_aliases": [
-    "MI",
-    "CSK",
-    "RCB",
-    "KKR",
-    "DC",
-    "SRH",
-    "RR",
-    "PBKS",
-    "GT",
-    "LSG"
+  "ipl_aliases": ["MI", "CSK", "RCB", "KKR", "DC", "SRH", "RR", "PBKS", "GT", "LSG"],
+  "wpl_teams": [
+    "Mumbai Indians",
+    "Mumbai Indians Women",
+    "Delhi Capitals",
+    "Royal Challengers Bangalore",
+    "Royal Challengers Bengaluru",
+    "UP Warriorz",
+    "Gujarat Giants",
+    "India Capitals"
   ],
   "wpl_markers": [
     "WPL",
     "Women's Premier League",
     "Womens Premier League"
   ],
-  "indian_domestic_markers": [
-    "Vijay Hazare",
-    "Ranji",
-    "Syed Mushtaq",
-    "Irani Cup",
-    "Duleep",
-    "Deodhar",
-    "CK Nayudu",
-    "Col. C K Nayudu",
-    "Vinoo Mankad",
-    "Cooch Behar",
-    "Vizzy Trophy",
-    "Inter State",
-    "Senior Women's",
-    "Indian Softball",
-    "Softball Cricket League",
-    "Domestic"
+  "ipl_markers": [
+    "IPL",
+    "Indian Premier League"
   ],
-  "full_member_nations": [
-    "Afghanistan",
+  "indian_domestic_markers": [
+    "Ranji",
+    "Duleep",
+    "Irani",
+    "Vijay Hazare",
+    "Syed Mushtaq"
+  ],
+  "blocklist_markers": [
+    "Softball",
+    "Super League",
+    "D20",
+    "T10",
+    "Village",
+    "Club",
+    "Corporate",
+    "University",
+    "School",
+    "District",
+    "State League",
+    "Premier League Premiers",
+    "Melbourne Super",
+    "Oman",
+    "Thailand",
+    "Philippines",
+    "Uzbekistan",
+    "Kuwait",
+    "Bahrain",
+    "Saudi",
+    "Qatar",
+    "Hong Kong",
+    "Singapore",
+    "Malaysia",
+    "Italy",
+    "Germany",
+    "Jersey",
+    "Guernsey",
+    "Uganda",
+    "Kenya",
+    "Bhutan",
+    "Maldives",
+    "PNG",
+    "Papua New Guinea"
+  ],
+  "intl_major_nations": [
     "Australia",
-    "Bangladesh",
     "England",
-    "India",
-    "Ireland",
-    "New Zealand",
-    "Pakistan",
     "South Africa",
-    "Sri Lanka",
+    "New Zealand",
     "West Indies",
-    "Zimbabwe"
+    "Sri Lanka",
+    "Afghanistan"
+  ],
+  "intl_other_nations": [
+    "Bangladesh",
+    "Zimbabwe",
+    "Ireland",
+    "Canada",
+    "Namibia",
+    "Nepal",
+    "Netherlands",
+    "Scotland",
+    "UAE",
+    "United Arab Emirates",
+    "USA",
+    "United States"
+  ],
+  "india_others_markers": [
+    "India A",
+    "India Women",
+    "India Womens",
+    "India Women's",
+    "India U19",
+    "India Under-19",
+    "India Under 19",
+    "India Rising",
+    "Rising Stars",
+    "IND-A",
+    "IND A",
+    "IND-W",
+    "IND W",
+    "IND-Womens"
   ]
 }
