@@ -606,6 +606,20 @@ def full_name(match: dict, index: int) -> str:
     return f"Team {index + 1}"
 
 
+def display_team_name(name: str) -> str:
+    """Shorten 'Women' / 'Women's' to 'W' for tile space (API names stay full)."""
+    s = (name or "").strip()
+    if not s:
+        return s
+    s = re.sub(r"\bWomen'?s?\b", "W", s, flags=re.I)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def shorten_women_in_text(text: str) -> str:
+    """Same Women→W shortening for status / summary lines on the tile."""
+    return display_team_name(text) if text else text
+
+
 def format_innings(score_obj: dict | None) -> tuple[str, str]:
     if not score_obj:
         return "-/-", "-"
@@ -735,7 +749,7 @@ def flatten(
         others.append("-")
     others = others[:2]
 
-    title = f"{t1} vs {t2}"
+    title = f"{display_team_name(t1)} vs {display_team_name(t2)}"
     name = str(match.get("name") or title)
     team1 = short_name_for(match, t1)
     team2 = short_name_for(match, t2)
@@ -751,6 +765,7 @@ def flatten(
             cstatus = f"{cstatus} {bracket}"
             # Header already has Day/Session/Stumps — last line is lead/trail only.
             front_summary = strip_test_phase_prefix(summary)
+    front_summary = shorten_women_in_text(front_summary)
     # Bold block on front: match + both score lines + result (≤3 data sources).
     cscores = "\n".join(
         [
@@ -780,11 +795,11 @@ def flatten(
         "detail": name,
         "format": fmt,
         "team1": team1,
-        "team1_name": t1,
+        "team1_name": display_team_name(t1),
         "score1": score1,
         "overs1": overs1,
         "team2": team2,
-        "team2_name": t2,
+        "team2_name": display_team_name(t2),
         "score2": score2,
         "overs2": overs2,
         "summary": summary,
