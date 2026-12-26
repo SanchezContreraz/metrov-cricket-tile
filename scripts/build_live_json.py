@@ -643,6 +643,11 @@ def infer_match_format(match: dict) -> str:
     return "-"
 
 
+_TEST_BREAK_RE = (
+    r"Stumps?|Lunch|Tea|Dinner|Drinks|Bad\s*lights?|Rain"
+)
+
+
 def test_header_bracket(status: str) -> str:
     """Build '(Day 1, Session 3)' / '(Day 1 - Stumps)' from API status text."""
     s = status or ""
@@ -682,6 +687,29 @@ def test_header_bracket(status: str) -> str:
     return ""
 
 
+def strip_test_phase_prefix(status: str) -> str:
+    """Drop Day/Session/break already shown in the TEST header from the last line."""
+    original = (status or "").strip()
+    s = original
+    if not s:
+        return s
+    token = re.compile(
+        rf"^(?:Day\s*\d+|Session\s*\d+|{_TEST_BREAK_RE})\b\s*[-–—:,]?\s*",
+        re.I,
+    )
+    stripped_any = False
+    while True:
+        m = token.match(s)
+        if not m:
+            break
+        s = s[m.end() :].lstrip()
+        stripped_any = True
+    s = re.sub(r"^[-–—:,]\s*", "", s).strip()
+    if stripped_any and s:
+        return s
+    return original
+
+
 def flatten(
     match: dict,
     preference_id: str,
@@ -713,6 +741,7 @@ def flatten(
     team2 = short_name_for(match, t2)
     fmt = infer_match_format(match)
     summary = str(match.get("status") or "")
+    front_summary = summary
 
     # Avoid Metrov-reserved names as data ids (e.g. flip conflicts with tile flip=).
     cstatus = f"{phase}  {fmt}"
@@ -720,13 +749,15 @@ def flatten(
         bracket = test_header_bracket(summary)
         if bracket:
             cstatus = f"{cstatus} {bracket}"
+            # Header already has Day/Session/Stumps — last line is lead/trail only.
+            front_summary = strip_test_phase_prefix(summary)
     # Bold block on front: match + both score lines + result (≤3 data sources).
     cscores = "\n".join(
         [
             title,
             f"{team1}  {score1} ({overs1})",
             f"{team2}  {score2} ({overs2})",
-            summary,
+            front_summary,
         ]
     )
     # One string so both other-match lines share one marquee (stays aligned).
