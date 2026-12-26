@@ -2,10 +2,17 @@ name: Update live.json
 
 on:
   schedule:
-    # Every 15 minutes. Most runs use match_info (~1 hit) against a pinned match.
-    # Rare discovery/scorecard runs stay within the free 100 hits/day budget.
-    - cron: "*/15 * * * *"
+    # Active window IST 07:30 → 00:30 (quiet 00:30–07:30 IST to save API hits).
+    # UTC: 02:00–18:45 every 15m, plus 19:00 (= 00:30 IST) as the last run.
+    - cron: "*/15 2-18 * * *"
+    - cron: "0 19 * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Refresh even during the IST quiet window (00:30–07:30)"
+        required: false
+        default: "false"
+        type: boolean
   push:
     branches: [main]
     paths:
@@ -31,6 +38,7 @@ jobs:
       - name: Build flat live.json
         env:
           CRICAPI_KEY: ${{ secrets.CRICAPI_KEY }}
+          FORCE_CRICKET_REFRESH: ${{ inputs.force && '1' || '' }}
         run: python3 scripts/build_live_json.py
 
       - name: Commit and push if changed

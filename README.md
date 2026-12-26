@@ -4,10 +4,12 @@ Lifetime-free cricket score feed for **MetroV** custom tiles.
 
 ```text
 CricketData (Lifetime Free, 100 hits/day)
-    → GitHub Actions every 15 minutes
+    → GitHub Actions every 15 minutes (IST 07:30 → 00:30 only)
     → docs/live.json on GitHub Pages (flat JSON, no API key)
     → MetroV <data> + flip faces
 ```
+
+**API quiet window:** no CricketData calls from **after 00:30 until 07:30 IST** (~28 scheduled runs skipped / day). Manual **Actions → Run workflow** with **force** refreshes anyway.
 
 ## Preference order
 

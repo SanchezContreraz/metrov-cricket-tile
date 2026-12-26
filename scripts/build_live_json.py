@@ -11,8 +11,9 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = ROOT / "config" / "preferences.json"
@@ -32,6 +33,19 @@ LIST_PAGE_HIT_COST = 1
 INFO_HIT_COST = 1
 HIT_RESERVE = 5
 DISCOVERY_MIN_INTERVAL_SEC = 3 * 60 * 60  # re-scan for a better/live match
+
+# Skip CricketData calls overnight IST to save the 100 hits/day budget.
+IST = ZoneInfo("Asia/Kolkata")
+ACTIVE_START_IST = time(7, 30)   # first hit ~07:30 IST
+ACTIVE_END_IST = time(0, 30)     # last hit ~00:30 IST (inclusive)
+
+
+def in_active_ist_window(now: datetime | None = None) -> bool:
+    """True from 07:30 IST through 00:30 IST (inclusive); quiet after that until 07:30."""
+    local = (now or datetime.now(timezone.utc)).astimezone(IST)
+    t = local.time()
+    # Window wraps midnight: active if t >= 07:30 OR t <= 00:30
+    return t >= ACTIVE_START_IST or t <= ACTIVE_END_IST
 
 
 def utc_now() -> str:
@@ -796,6 +810,21 @@ def main() -> int:
     if not api_key:
         print("CRICAPI_KEY env var is required (or set it in .env)", file=sys.stderr)
         return 2
+
+    force = os.environ.get("FORCE_CRICKET_REFRESH", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    if not force and not in_active_ist_window():
+        local = datetime.now(timezone.utc).astimezone(IST)
+        print(
+            f"Quiet window IST (after 00:30 until 07:30); skipping API calls "
+            f"(now {local.strftime('%Y-%m-%d %H:%M %Z')}). "
+            f"Set FORCE_CRICKET_REFRESH=1 to override.",
+            file=sys.stderr,
+        )
+        return 0
 
     cfg = load_config()
     previous = load_previous_live()
