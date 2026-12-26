@@ -1,8 +1,8 @@
 <!--
   MetroV: at most 3 <data> fetches.
 
-  Flip crop cause: scroll=true on a MULTI-line text uses a short marquee
-  window and clips mid-glyph. Fix = one line per match (lines="1").
+  Flip: other1 may pack two short lines (lines=2, scroll=false); other2 is
+  one line with scroll. Avoid scroll=true on multi-line (marquee crop).
 
   Paste this whole block into MetroV custom tile code.
 -->
@@ -26,10 +26,10 @@
     <text size="13" weight="bold" lines="5">{cfront | default "Loading…"}</text>
   </face>
 
-  <!-- Face 2: two single-line rows — no vertical marquee crop -->
+  <!-- Face 2: other1 may be 2 short lines (no scroll); other2 one line (may scroll) -->
   <face size="wide" bg="accent" pad="10" gap="10" justify="start">
     <text size="10" weight="bold" case="upper">other matches</text>
-    <text size="13" lines="1" scroll="true">{cother1 | default "-"}</text>
+    <text size="13" lines="2" scroll="false">{cother1 | default "-"}</text>
     <text size="13" lines="1" scroll="true">{cother2 | default "-"}</text>
   </face>
 </tile>

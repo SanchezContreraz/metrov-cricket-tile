@@ -885,6 +885,11 @@ def pick_match(matches: list[dict], cfg: dict) -> tuple[dict | None, str]:
     return ranked[0]
 
 
+# Flip short-line budget (fits wide tile without scroll). Sample:
+# "IND VS SL . India won by 300 runs" → 33 chars.
+FLIP_SHORT_MAX = 33
+
+
 def compact_score_line(match: dict) -> str:
     """One-line score for secondary matches on the flip face."""
     phase = match_phase(match)
@@ -904,13 +909,56 @@ def compact_score_line(match: dict) -> str:
     if phase == "LIVE":
         return f"LIVE {s1} {score1} · {s2} {score2}"
     status = str(match.get("status") or "Done")
-    # Keep flip lines short so a wide tile can show both without heavy crop.
-    short_status = status if len(status) <= 28 else status[:25] + "…"
-    return f"{s1} vs {s2} · {short_status}"
+    return f"{s1} vs {s2} · {status}"
 
 
-def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict, limit: int = 2) -> list[str]:
-    """Other LIVE by preference; other COMPLETED by recency first, then preference."""
+def _fit_other1_single(line: str) -> str:
+    """other1 has lines=2 scroll=false — a lone long line must be clipped."""
+    if "\n" in line or len(line) <= FLIP_SHORT_MAX:
+        return line
+    if FLIP_SHORT_MAX <= 1:
+        return line[:FLIP_SHORT_MAX]
+    return line[: FLIP_SHORT_MAX - 1] + "…"
+
+
+def pack_flip_others(lines: list[str]) -> tuple[str, str]:
+    """Pack up to 3 flip lines into other1/other2 (still 2 MetroV fetches).
+
+    - If ≤1 line is longer than FLIP_SHORT_MAX among the top candidates:
+      put two shorts in other1 (newline-joined) and the remaining in other2.
+    - If ≥2 lines are long: show only two matches, one per fetch.
+    """
+    lines = [ln for ln in lines if ln and ln != "-"]
+    if not lines:
+        return "-", "-"
+
+    top = lines[:3]
+    long_count = sum(1 for ln in top if len(ln) > FLIP_SHORT_MAX)
+
+    if long_count >= 2 or len(top) < 3:
+        a = top[0]
+        b = top[1] if len(top) > 1 else "-"
+        return _fit_other1_single(a), b
+
+    # Exactly 3 candidates and at most one long → pack two shorts into other1.
+    short_idxs = [i for i, ln in enumerate(top) if len(ln) <= FLIP_SHORT_MAX]
+    if len(short_idxs) < 2:
+        # Defensive: treat as two-fetch fallback.
+        return _fit_other1_single(top[0]), top[1]
+
+    i0, i1 = short_idxs[0], short_idxs[1]
+    packed = f"{top[i0]}\n{top[i1]}"
+    used = {i0, i1}
+    third = next((top[i] for i in range(3) if i not in used), "-")
+    return packed, third
+
+
+def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict) -> list[str]:
+    """Other LIVE by preference; other COMPLETED by recency first, then preference.
+
+    Returns [other1, other2] for the two flip <data> fetches. other1 may hold
+    two short lines joined by newline when packing three matches.
+    """
     live: list[tuple[int, str, dict]] = []
     completed: list[tuple[int, str, dict]] = []
     for match in matches:
@@ -932,14 +980,14 @@ def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict, limit: i
     # COMPLETED others: newest first, then better preference as tie-break.
     completed.sort(key=lambda x: (x[1], -x[0]), reverse=True)
 
-    lines: list[str] = []
+    candidates: list[str] = []
     for _, _, match in live + completed:
-        lines.append(compact_score_line(match))
-        if len(lines) >= limit:
+        candidates.append(compact_score_line(match))
+        if len(candidates) >= 3:
             break
-    while len(lines) < limit:
-        lines.append("-")
-    return lines[:limit]
+
+    other1, other2 = pack_flip_others(candidates)
+    return [other1, other2]
 
 
 def write_json(path: Path, payload: dict) -> None:
@@ -1111,7 +1159,7 @@ def main() -> int:
 
     match_id = str(chosen.get("id") or "")
     if matches:
-        others = pick_other_matches(matches, match_id, cfg, limit=2)
+        others = pick_other_matches(matches, match_id, cfg)
 
     info = {**info, "_mode": mode}
     payload = flatten(chosen, pref_id, info, others=others)
