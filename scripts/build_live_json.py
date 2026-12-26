@@ -472,14 +472,28 @@ def classify_rank_completed_front(match: dict, cfg: dict) -> tuple[int, str]:
     return 999, "excluded"
 
 
+def has_innings_score(match: dict) -> bool:
+    """True if provider already posted innings runs (even when matchStarted lags)."""
+    scores = match.get("score") or []
+    if not isinstance(scores, list):
+        return False
+    for s in scores:
+        if not isinstance(s, dict):
+            continue
+        if s.get("r") is not None or s.get("w") is not None:
+            return True
+    return False
+
+
 def match_phase(match: dict) -> str:
     started = bool(match.get("matchStarted"))
     ended = bool(match.get("matchEnded"))
-    if started and not ended:
+    # CricketData sometimes posts scores while matchStarted is still false.
+    if not ended and (started or has_innings_score(match)):
         return "LIVE"
     if not started and not ended:
         return "UPCOMING"
-    if started and ended:
+    if ended:
         return "COMPLETED"
     return "UNKNOWN"
 
