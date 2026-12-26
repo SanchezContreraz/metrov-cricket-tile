@@ -25,11 +25,11 @@
   "venue": "Willowmoore Park, Benoni",
   "preference": "india_intl_others",
   "match_id": "14ffd1f6-8ad7-4ff1-b3d5-5b56040e13f2",
-  "updated": "2026-12-26T18:38:25Z",
+  "updated": "2026-12-26T18:38:41Z",
   "matchEnded": false,
   "mode": "refresh",
   "source": "cricapi",
-  "hitsToday": 2,
+  "hitsToday": 3,
   "hitsLimit": 100,
   "totalRows": null
 }
