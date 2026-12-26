@@ -744,7 +744,7 @@ def flatten(
     front_summary = summary
 
     # Avoid Metrov-reserved names as data ids (e.g. flip conflicts with tile flip=).
-    cstatus = f"{phase}  {fmt}"
+    cstatus = f"{phase} {fmt}"
     if fmt == "TEST":
         bracket = test_header_bracket(summary)
         if bracket:
