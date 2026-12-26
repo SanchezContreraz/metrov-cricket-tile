@@ -928,7 +928,7 @@ def compact_score_line(match: dict) -> str:
 
 
 def _fit_other1_single(line: str) -> str:
-    """other1 has lines=2 scroll=false — a lone long line must be clipped."""
+    """other1 has lines=3 scroll=false — a lone long line must be clipped."""
     if "\n" in line or len(line) <= FLIP_SHORT_MAX:
         return line
     if FLIP_SHORT_MAX <= 1:
@@ -936,43 +936,45 @@ def _fit_other1_single(line: str) -> str:
     return line[: FLIP_SHORT_MAX - 1] + "…"
 
 
-def pack_flip_others(lines: list[str]) -> tuple[str, str]:
-    """Pack up to 3 flip lines into other1/other2 (still 2 MetroV fetches).
+def pack_flip_others(entries: list[tuple[str, str]]) -> tuple[str, str]:
+    """Pack up to 4 flip lines into other1/other2 (still 2 MetroV fetches).
 
-    - If ≤1 line is longer than FLIP_SHORT_MAX among the top candidates:
-      put two shorts in other1 (newline-joined) and the remaining in other2.
-    - If ≥2 lines are long: show only two matches, one per fetch.
+    entries: (line, dateTimeGMT) in LIVE-preference then COMPLETED-recency order.
+    Window = top 4.
+
+    - If ≤1 short in the window: fallback — only 2 total, one per fetch.
+    - Else: other1 = up to 3 shorts (newline); other2 = most recent long in
+      the window, else the 4th short, else "-".
     """
-    lines = [ln for ln in lines if ln and ln != "-"]
-    if not lines:
+    entries = [(ln, dt) for ln, dt in entries if ln and ln != "-"]
+    if not entries:
         return "-", "-"
 
-    top = lines[:3]
-    long_count = sum(1 for ln in top if len(ln) > FLIP_SHORT_MAX)
+    window = entries[:4]
+    shorts = [(ln, dt) for ln, dt in window if len(ln) <= FLIP_SHORT_MAX]
+    longs = [(ln, dt) for ln, dt in window if len(ln) > FLIP_SHORT_MAX]
 
-    if long_count >= 2 or len(top) < 3:
-        a = top[0]
-        b = top[1] if len(top) > 1 else "-"
+    if len(shorts) <= 1:
+        a = window[0][0]
+        b = window[1][0] if len(window) > 1 else "-"
         return _fit_other1_single(a), b
 
-    # Exactly 3 candidates and at most one long → pack two shorts into other1.
-    short_idxs = [i for i, ln in enumerate(top) if len(ln) <= FLIP_SHORT_MAX]
-    if len(short_idxs) < 2:
-        # Defensive: treat as two-fetch fallback.
-        return _fit_other1_single(top[0]), top[1]
-
-    i0, i1 = short_idxs[0], short_idxs[1]
-    packed = f"{top[i0]}\n{top[i1]}"
-    used = {i0, i1}
-    third = next((top[i] for i in range(3) if i not in used), "-")
-    return packed, third
+    other1 = "\n".join(ln for ln, _ in shorts[:3])
+    if longs:
+        # Prefer scrolling a long line; if several, keep the most recent.
+        other2 = max(longs, key=lambda x: x[1] or "")[0]
+    elif len(shorts) > 3:
+        other2 = shorts[3][0]
+    else:
+        other2 = "-"
+    return other1, other2
 
 
 def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict) -> list[str]:
     """Other LIVE by preference; other COMPLETED by recency first, then preference.
 
     Returns [other1, other2] for the two flip <data> fetches. other1 may hold
-    two short lines joined by newline when packing three matches.
+    up to three short lines joined by newline; other2 is a single line.
     """
     live: list[tuple[int, str, dict]] = []
     completed: list[tuple[int, str, dict]] = []
@@ -995,10 +997,10 @@ def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict) -> list[
     # COMPLETED others: newest first, then better preference as tie-break.
     completed.sort(key=lambda x: (x[1], -x[0]), reverse=True)
 
-    candidates: list[str] = []
-    for _, _, match in live + completed:
-        candidates.append(compact_score_line(match))
-        if len(candidates) >= 3:
+    candidates: list[tuple[str, str]] = []
+    for _, dt, match in live + completed:
+        candidates.append((compact_score_line(match), dt))
+        if len(candidates) >= 4:
             break
 
     other1, other2 = pack_flip_others(candidates)

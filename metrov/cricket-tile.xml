@@ -1,35 +1,41 @@
 <!--
   MetroV: at most 3 <data> fetches.
 
-  Flip: other1 may pack two short lines (lines=2, scroll=false); other2 is
-  one line with scroll. Avoid scroll=true on multi-line (marquee crop).
+  Flip: other1 may pack up to 3 short lines (lines=3, scroll=false); other2 is
+  one line with scroll (prefer long status). Avoid scroll=true on multi-line.
 
   Paste this whole block into MetroV custom tile code.
 -->
-<tile flip="peekUp" every="8s"
-      tap="url:https://www.cricbuzz.com/">
+<tile flip="flip" every="6s"
+      tap="url:https://m.cricbuzz.com/cricket-match/live-scores"
+      bg-image="https://t4.ftcdn.net/jpg/03/49/27/25/360_F_349272544_bRWAZMiK0wISCx8F8z8LnbGarEbrnTIE.jpg"
+      bg-dim="0.2">
+
   <data id="cfront"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
         path="front"
         every="15m"/>
+
   <data id="cother1"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
         path="other1"
         every="15m"/>
+
   <data id="cother2"
         url="https://SanchezContreraz.github.io/metrov-cricket-tile/live.json"
         path="other2"
         every="15m"/>
 
-  <!-- Face 1 -->
-  <face size="wide" pad="10" gap="4" justify="start">
-    <text size="13" weight="bold" lines="5">{cfront | default "Loading…"}</text>
+  <!-- Face 1: Current match -->
+  <face size="wide" bg="transparent" pad="10" gap="4" justify="start">
+    <text size="13" font="mono" weight="bold" lines="5">{cfront | default "Loading…"}</text>
   </face>
 
-  <!-- Face 2: other1 may be 2 short lines (no scroll); other2 one line (may scroll) -->
-  <face size="wide" bg="accent" pad="10" gap="10" justify="start">
+  <!-- Face 2: other1 ≤3 short lines; other2 one line (may scroll) -->
+  <face size="wide" bg="transparent" pad="10" gap="0" justify="start">
     <text size="10" weight="bold" case="upper">other matches</text>
-    <text size="13" lines="2" scroll="false">{cother1 | default "-"}</text>
+    <text size="13" lines="3" scroll="false">{cother1 | default "-"}</text>
     <text size="13" lines="1" scroll="true">{cother2 | default "-"}</text>
   </face>
+
 </tile>
