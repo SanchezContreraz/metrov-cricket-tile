@@ -11,7 +11,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, time, timezone
+from datetime import datetime, timedelta, time, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -32,7 +32,8 @@ USER_AGENT = "metrov-cricket-tile/1.0 (+github-actions)"
 LIST_PAGE_HIT_COST = 1
 INFO_HIT_COST = 1
 HIT_RESERVE = 5
-DISCOVERY_MIN_INTERVAL_SEC = 3 * 60 * 60  # re-scan for a better/live match
+DISCOVERY_MIN_INTERVAL_SEC = 3 * 60 * 60  # max wait between full scans
+UPCOMING_DISCOVERY_BUFFER_SEC = 15 * 60  # rediscover 15m before a preferred upcoming start
 
 # Skip CricketData calls overnight IST to save the 100 hits/day budget.
 IST = ZoneInfo("Asia/Kolkata")
@@ -208,35 +209,78 @@ def fetch_match_info(api_key: str, match_id: str) -> tuple[dict | None, dict]:
     return (data if isinstance(data, dict) else None), info
 
 
-def needs_discovery(state: dict, previous: dict) -> bool:
-    """Decide whether to burn currentMatches pages (expensive) vs match_info (1 hit).
+def match_start_dt(match: dict) -> datetime | None:
+    return parse_iso(str(match.get("dateTimeGMT") or match.get("date") or ""))
 
-    LIVE pins: cheap match_info every run; full discovery only every DISCOVERY_MIN_INTERVAL.
-    COMPLETED/NONE: also throttle discovery — do NOT rescan every 15 minutes.
+
+def soonest_preferred_upcoming_wake(matches: list[dict], cfg: dict) -> datetime | None:
+    """Earliest (start − 15m) among allowlisted UPCOMING matches."""
+    soonest: datetime | None = None
+    for match in matches:
+        if match_phase(match) != "UPCOMING":
+            continue
+        rank, _ = classify_rank(match, cfg)
+        if rank >= 999:
+            continue
+        start = match_start_dt(match)
+        if start is None:
+            continue
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+        wake = start - timedelta(seconds=UPCOMING_DISCOVERY_BUFFER_SEC)
+        if soonest is None or wake < soonest:
+            soonest = wake
+    return soonest
+
+
+def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None:
+    """Set next_discovery_at from preferred upcoming (−15m), else last + 3h."""
+    now = datetime.now(timezone.utc)
+    wake = soonest_preferred_upcoming_wake(matches, cfg)
+    if wake is not None:
+        # If wake is already past, discover again on the next Actions tick.
+        if wake < now:
+            wake = now
+        state["next_discovery_at"] = (
+            wake.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        )
+        state["next_discovery_reason"] = "upcoming_minus_15m"
+        return
+
+    last = parse_iso(str(state.get("last_discovery") or "")) or now
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    nxt = last + timedelta(seconds=DISCOVERY_MIN_INTERVAL_SEC)
+    state["next_discovery_at"] = (
+        nxt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    )
+    state["next_discovery_reason"] = "interval_3h"
+
+
+def needs_discovery(state: dict, previous: dict) -> bool:
+    """Full currentMatches scan when due; otherwise cheap match_info on the pin.
+
+    Due when: no pin, scheduled next_discovery_at reached, or 3h since last discovery.
+    Preferred UPCOMING matches set next_discovery_at to start−15m during discovery.
     """
     pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
     if not pinned:
         return True
 
-    last = parse_iso(str(state.get("last_discovery") or ""))
     now = datetime.now(timezone.utc)
-    discovery_due = last is None or (now - last).total_seconds() >= DISCOVERY_MIN_INTERVAL_SEC
+    next_at = parse_iso(str(state.get("next_discovery_at") or ""))
+    if next_at is not None:
+        if next_at.tzinfo is None:
+            next_at = next_at.replace(tzinfo=timezone.utc)
+        if now >= next_at:
+            return True
 
-    # Bad completed front — repick when discovery is due (not every tick).
-    pref = str(previous.get("preference") or "")
-    if pref in {"indian_domestic", "mi_wpl", "wpl"} and previous.get("status") == "COMPLETED":
-        return discovery_due
-
-    # No / unknown front — rediscover when due.
-    if previous.get("status") in {"NONE", "UNKNOWN"}:
-        return discovery_due
-
-    # COMPLETED pin: keep showing it via match_info; rediscover periodically for a LIVE upgrade.
-    if previous.get("status") == "COMPLETED" or previous.get("matchEnded") is True:
-        return discovery_due
-
-    # LIVE: periodic rediscovery in case a higher-preference match started.
-    return discovery_due
+    last = parse_iso(str(state.get("last_discovery") or ""))
+    if last is None:
+        return True
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    return (now - last).total_seconds() >= DISCOVERY_MIN_INTERVAL_SEC
 
 
 def norm(text: str) -> str:
@@ -871,6 +915,7 @@ def main() -> int:
     discover_reserve = 0 if bad_completed_front else HIT_RESERVE
 
     try:
+        did_discovery = False
         if needs_discovery(state, previous) and can_afford(
             info, LIST_PAGE_HIT_COST, reserve=discover_reserve
         ):
@@ -880,6 +925,7 @@ def main() -> int:
             state["last_discovery"] = utc_now()
             if chosen:
                 state["pinned_match_id"] = str(chosen.get("id") or "")
+            did_discovery = True
             print(f"Discovery scanned {len(matches)} matches")
         else:
             pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
@@ -890,6 +936,7 @@ def main() -> int:
                 state["last_discovery"] = utc_now()
                 if chosen:
                     state["pinned_match_id"] = str(chosen.get("id") or "")
+                did_discovery = True
             elif not can_afford(info, INFO_HIT_COST, reserve=discover_reserve):
                 # Never keep serving an excluded completed-front match.
                 if bad_completed_front:
@@ -922,6 +969,7 @@ def main() -> int:
                     state["last_discovery"] = utc_now()
                     if chosen:
                         state["pinned_match_id"] = str(chosen.get("id") or "")
+                    did_discovery = True
                 else:
                     chosen = data
                     phase = match_phase(chosen)
@@ -936,6 +984,7 @@ def main() -> int:
                             state["last_discovery"] = utc_now()
                             if chosen:
                                 state["pinned_match_id"] = str(chosen.get("id") or "")
+                            did_discovery = True
                         else:
                             # Keep pin so the next ticks use cheap match_info, not rediscovery.
                             pref_id = cid
@@ -946,6 +995,13 @@ def main() -> int:
                             pref_id = str(previous.get("preference"))
                         else:
                             _, pref_id = classify_rank(chosen, cfg)
+
+        if did_discovery and matches:
+            schedule_next_discovery(state, matches, cfg)
+            print(
+                f"Next discovery at {state.get('next_discovery_at')} "
+                f"({state.get('next_discovery_reason')})"
+            )
     except (
         urllib.error.URLError,
         urllib.error.HTTPError,
