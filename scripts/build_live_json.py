@@ -786,8 +786,14 @@ def main() -> int:
     cfg = load_config()
     previous = load_previous_live()
     state = load_state()
+    # Don't carry yesterday's hitsToday into a new UTC day — that falsely blocks discovery.
+    prev_hits = previous.get("hitsToday")
+    prev_updated = parse_iso(str(previous.get("updated") or ""))
+    today_utc = datetime.now(timezone.utc).date()
+    if prev_updated is not None and prev_updated.date() < today_utc:
+        prev_hits = 0
     info: dict = {
-        "hitsToday": previous.get("hitsToday"),
+        "hitsToday": prev_hits,
         "hitsLimit": previous.get("hitsLimit") or 100,
     }
     chosen: dict | None = None
