@@ -33,7 +33,7 @@ LIST_PAGE_HIT_COST = 1
 INFO_HIT_COST = 1
 HIT_RESERVE = 5
 DISCOVERY_MIN_INTERVAL_SEC = 3 * 60 * 60  # max wait between full scans
-UPCOMING_DISCOVERY_BUFFER_SEC = 15 * 60  # rediscover 15m before a preferred upcoming start
+UPCOMING_DISCOVERY_BUFFER_SEC = 2 * 60  # rediscover 2m after a preferred upcoming start
 
 # Skip CricketData calls overnight IST to save the 100 hits/day budget.
 IST = ZoneInfo("Asia/Kolkata")
@@ -214,7 +214,7 @@ def match_start_dt(match: dict) -> datetime | None:
 
 
 def soonest_preferred_upcoming_wake(matches: list[dict], cfg: dict) -> datetime | None:
-    """Earliest (start − 15m) among allowlisted UPCOMING matches."""
+    """Earliest (start + 2m) among allowlisted UPCOMING matches."""
     soonest: datetime | None = None
     for match in matches:
         if match_phase(match) != "UPCOMING":
@@ -227,14 +227,14 @@ def soonest_preferred_upcoming_wake(matches: list[dict], cfg: dict) -> datetime 
             continue
         if start.tzinfo is None:
             start = start.replace(tzinfo=timezone.utc)
-        wake = start - timedelta(seconds=UPCOMING_DISCOVERY_BUFFER_SEC)
+        wake = start + timedelta(seconds=UPCOMING_DISCOVERY_BUFFER_SEC)
         if soonest is None or wake < soonest:
             soonest = wake
     return soonest
 
 
 def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None:
-    """Set next_discovery_at from preferred upcoming (−15m), else last + 3h."""
+    """Set next_discovery_at from preferred upcoming (start+2m), else last + 3h."""
     now = datetime.now(timezone.utc)
     wake = soonest_preferred_upcoming_wake(matches, cfg)
     if wake is not None:
@@ -244,7 +244,7 @@ def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None
         state["next_discovery_at"] = (
             wake.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         )
-        state["next_discovery_reason"] = "upcoming_minus_15m"
+        state["next_discovery_reason"] = "upcoming_plus_2m"
         return
 
     last = parse_iso(str(state.get("last_discovery") or "")) or now
@@ -261,7 +261,7 @@ def needs_discovery(state: dict, previous: dict) -> bool:
     """Full currentMatches scan when due; otherwise cheap match_info on the pin.
 
     Due when: no pin, scheduled next_discovery_at reached, or 3h since last discovery.
-    Preferred UPCOMING matches set next_discovery_at to start−15m during discovery.
+    Preferred UPCOMING matches set next_discovery_at to start+2m during discovery.
     """
     pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
     if not pinned:

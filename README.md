@@ -13,7 +13,7 @@ CricketData (Lifetime Free, 100 hits/day)
 
 **Hit budget (typical):**
 - **LIVE** pin refresh: **~1 hit / 15 min** (~4/hour). ~16 hits by mid‑morning is normal for a live match.
-- **Discovery** (list pages): at least every **~3 hours**, and also **15 minutes before** a preferred **upcoming** match’s start (from the last discovery’s fixture list).
+- **Discovery** (list pages): at least every **~3 hours**, and also **2 minutes after** a preferred **upcoming** match’s start (from the last discovery’s fixture list).
 - Flip “others” are refreshed on discovery; between discoveries they stay as last scanned.
 
 ## Preference order
