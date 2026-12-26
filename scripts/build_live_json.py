@@ -632,6 +632,56 @@ def latest_score_for_team(match: dict, team_name: str) -> dict | None:
     return None
 
 
+def infer_match_format(match: dict) -> str:
+    """Prefer API matchType; infer TEST from title when provider leaves it null."""
+    mt = str(match.get("matchType") or "").strip()
+    if mt:
+        return mt.upper()
+    blob = norm(f"{match.get('name') or ''} {match.get('status') or ''}")
+    if re.search(r"\b\d+(st|nd|rd|th)\s+test\b", blob) or re.search(r"\btest\b", blob):
+        return "TEST"
+    return "-"
+
+
+def test_header_bracket(status: str) -> str:
+    """Build '(Day 1, Session 3)' / '(Day 1 - Stumps)' from API status text."""
+    s = status or ""
+    day_m = re.search(r"\bDay\s*(\d+)\b", s, re.I)
+    session_m = re.search(r"\bSession\s*(\d+)\b", s, re.I)
+    day = f"Day {day_m.group(1)}" if day_m else None
+    session = f"Session {session_m.group(1)}" if session_m else None
+
+    break_label = None
+    for pat, label in (
+        (r"\bstumps?\b", "Stumps"),
+        (r"\blunch\b", "Lunch"),
+        (r"\btea\b", "Tea"),
+        (r"\bdinner\b", "Dinner"),
+        (r"\bdrinks\b", "Drinks"),
+        (r"\bbad\s*lights?\b", "Bad light"),
+        (r"\brain\b", "Rain"),
+    ):
+        if re.search(pat, s, re.I):
+            break_label = label
+            break
+
+    if day and session and break_label:
+        return f"({day}, {session} - {break_label})"
+    if day and break_label:
+        return f"({day} - {break_label})"
+    if day and session:
+        return f"({day}, {session})"
+    if day:
+        return f"({day})"
+    if session and break_label:
+        return f"({session} - {break_label})"
+    if session:
+        return f"({session})"
+    if break_label:
+        return f"({break_label})"
+    return ""
+
+
 def flatten(
     match: dict,
     preference_id: str,
@@ -661,11 +711,15 @@ def flatten(
     name = str(match.get("name") or title)
     team1 = short_name_for(match, t1)
     team2 = short_name_for(match, t2)
-    fmt = str(match.get("matchType") or "").upper() or "-"
+    fmt = infer_match_format(match)
     summary = str(match.get("status") or "")
 
     # Avoid Metrov-reserved names as data ids (e.g. flip conflicts with tile flip=).
     cstatus = f"{phase}  {fmt}"
+    if fmt == "TEST":
+        bracket = test_header_bracket(summary)
+        if bracket:
+            cstatus = f"{cstatus} {bracket}"
     # Bold block on front: match + both score lines + result (≤3 data sources).
     cscores = "\n".join(
         [
