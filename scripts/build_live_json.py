@@ -33,6 +33,9 @@ LIST_PAGE_HIT_COST = 1
 INFO_HIT_COST = 1
 HIT_RESERVE = 5
 DISCOVERY_MIN_INTERVAL_SEC = 3 * 60 * 60  # max wait between full scans
+# When front is LIVE but not India-men / MI / India-others, rescan sooner so a
+# higher-preference LIVE (e.g. India Women) can displace an intl Test pin.
+DISCOVERY_LIVE_SECONDARY_SEC = 30 * 60
 UPCOMING_DISCOVERY_BUFFER_SEC = 15 * 60  # rediscover 15m before a preferred upcoming start
 
 # Skip CricketData calls overnight IST to save the 100 hits/day budget.
@@ -233,28 +236,48 @@ def soonest_preferred_upcoming_wake(matches: list[dict], cfg: dict) -> datetime 
     return soonest
 
 
-def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None:
-    """Set next_discovery_at from preferred upcoming (−15m), else last + 3h."""
+def _iso_z(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def schedule_next_discovery(
+    state: dict,
+    matches: list[dict],
+    cfg: dict,
+    chosen: dict | None = None,
+) -> None:
+    """Set next_discovery_at: upcoming−15m, else 30m for secondary LIVE, else 3h."""
     now = datetime.now(timezone.utc)
+    candidates: list[tuple[datetime, str]] = []
+
     wake = soonest_preferred_upcoming_wake(matches, cfg)
     if wake is not None:
-        # If wake is already past, discover again on the next Actions tick.
         if wake < now:
             wake = now
-        state["next_discovery_at"] = (
-            wake.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-        )
-        state["next_discovery_reason"] = "upcoming_minus_15m"
-        return
+        candidates.append((wake, "upcoming_minus_15m"))
 
-    last = parse_iso(str(state.get("last_discovery") or "")) or now
-    if last.tzinfo is None:
-        last = last.replace(tzinfo=timezone.utc)
-    nxt = last + timedelta(seconds=DISCOVERY_MIN_INTERVAL_SEC)
-    state["next_discovery_at"] = (
-        nxt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    )
-    state["next_discovery_reason"] = "interval_3h"
+    # Secondary LIVE pin (rank ≥ 4): don't sit on SA–Eng for 3h while India Women starts.
+    if chosen is not None and match_phase(chosen) == "LIVE":
+        rank, _ = classify_rank(chosen, cfg)
+        if 4 <= rank < 999:
+            last = parse_iso(str(state.get("last_discovery") or "")) or now
+            if last.tzinfo is None:
+                last = last.replace(tzinfo=timezone.utc)
+            candidates.append(
+                (last + timedelta(seconds=DISCOVERY_LIVE_SECONDARY_SEC), "live_secondary_30m")
+            )
+
+    if not candidates:
+        last = parse_iso(str(state.get("last_discovery") or "")) or now
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        candidates.append(
+            (last + timedelta(seconds=DISCOVERY_MIN_INTERVAL_SEC), "interval_3h")
+        )
+
+    nxt, reason = min(candidates, key=lambda x: x[0])
+    state["next_discovery_at"] = _iso_z(nxt)
+    state["next_discovery_reason"] = reason
 
 
 def needs_discovery(state: dict, previous: dict) -> bool:
@@ -1082,7 +1105,7 @@ def main() -> int:
                             _, pref_id = classify_rank(chosen, cfg)
 
         if did_discovery and matches:
-            schedule_next_discovery(state, matches, cfg)
+            schedule_next_discovery(state, matches, cfg, chosen=chosen)
             print(
                 f"Next discovery at {state.get('next_discovery_at')} "
                 f"({state.get('next_discovery_reason')})"
