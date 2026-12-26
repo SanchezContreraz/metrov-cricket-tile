@@ -11,6 +11,11 @@ CricketData (Lifetime Free, 100 hits/day)
 
 **API quiet window:** no CricketData calls from **after 00:30 until 07:30 IST** (~28 scheduled runs skipped / day). Manual **Actions → Run workflow** with **force** refreshes anyway.
 
+**Hit budget (typical):**
+- **LIVE** pin refresh: **~1 hit / 15 min** (~4/hour). ~16 hits by mid‑morning is normal for a live match.
+- **Discovery** (list pages): every **~3 hours**, or when there is no pin — not every 15 min.
+- Flip “others” are refreshed on discovery; between discoveries they stay as last scanned.
+
 ## Preference order
 
 ### LIVE (front)

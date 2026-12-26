@@ -209,20 +209,34 @@ def fetch_match_info(api_key: str, match_id: str) -> tuple[dict | None, dict]:
 
 
 def needs_discovery(state: dict, previous: dict) -> bool:
+    """Decide whether to burn currentMatches pages (expensive) vs match_info (1 hit).
+
+    LIVE pins: cheap match_info every run; full discovery only every DISCOVERY_MIN_INTERVAL.
+    COMPLETED/NONE: also throttle discovery — do NOT rescan every 15 minutes.
+    """
     pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
     if not pinned:
         return True
-    if previous.get("status") in {"COMPLETED", "NONE", "UNKNOWN"}:
-        return True
-    if previous.get("matchEnded") is True:
-        return True
-    # Old pins that completed-front would reject (domestic/WPL).
-    pref = str(previous.get("preference") or "")
-    if pref in {"indian_domestic", "mi_wpl", "wpl"}:
-        return True
+
     last = parse_iso(str(state.get("last_discovery") or ""))
     now = datetime.now(timezone.utc)
-    return last is None or (now - last).total_seconds() >= DISCOVERY_MIN_INTERVAL_SEC
+    discovery_due = last is None or (now - last).total_seconds() >= DISCOVERY_MIN_INTERVAL_SEC
+
+    # Bad completed front — repick when discovery is due (not every tick).
+    pref = str(previous.get("preference") or "")
+    if pref in {"indian_domestic", "mi_wpl", "wpl"} and previous.get("status") == "COMPLETED":
+        return discovery_due
+
+    # No / unknown front — rediscover when due.
+    if previous.get("status") in {"NONE", "UNKNOWN"}:
+        return discovery_due
+
+    # COMPLETED pin: keep showing it via match_info; rediscover periodically for a LIVE upgrade.
+    if previous.get("status") == "COMPLETED" or previous.get("matchEnded") is True:
+        return discovery_due
+
+    # LIVE: periodic rediscovery in case a higher-preference match started.
+    return discovery_due
 
 
 def norm(text: str) -> str:
@@ -923,8 +937,9 @@ def main() -> int:
                             if chosen:
                                 state["pinned_match_id"] = str(chosen.get("id") or "")
                         else:
+                            # Keep pin so the next ticks use cheap match_info, not rediscovery.
                             pref_id = cid
-                            state["pinned_match_id"] = ""
+                            state["pinned_match_id"] = pinned
                     else:
                         # Keep preference label from prior discovery when refreshing LIVE.
                         if previous.get("match_id") == pinned and previous.get("preference"):
