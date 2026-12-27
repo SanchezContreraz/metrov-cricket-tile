@@ -698,19 +698,88 @@ def format_innings(score_obj: dict | None) -> tuple[str, str]:
     return score, overs
 
 
+def inning_match_quality(team_name: str, inning: str) -> int:
+    """How well an inning label belongs to team_name (higher = better).
+
+    CricketData sometimes labels the batting side as 'South Africa,England Inning 1'
+    which substring-matches both teams. Prefer a solo '{team} Inning' row; for
+    comma lists, assign to the last team before 'Inning'.
+    """
+    t = norm(team_name)
+    inn = norm(inning or "")
+    if not t or t not in inn:
+        return 0
+    # Text before the word "inning" (team list / name).
+    before = re.split(r"\binning\b", inn, maxsplit=1)[0].strip(" ,-")
+    if not before:
+        return 1
+    if "," in before:
+        parts = [p.strip() for p in before.split(",") if p.strip()]
+        if not parts:
+            return 1
+        if parts[-1] == t:
+            return 3  # batting side in 'A,B Inning' quirk
+        if t in parts:
+            return 1  # mentioned but not batting side
+        return 1
+    if before == t or before.startswith(t + " "):
+        return 4  # clear single-team innings
+    return 2  # substring fallback
+
+
 def latest_score_for_team(match: dict, team_name: str) -> dict | None:
     scores = match.get("score") or []
     if not scores:
         return None
-    tnorm = norm(team_name)
-    hits = []
+    best: dict | None = None
+    best_q = 0
     for s in scores:
-        inn = norm(str(s.get("inning") or ""))
-        if tnorm and tnorm in inn:
-            hits.append(s)
-    if hits:
-        return hits[-1]
-    return None
+        if not isinstance(s, dict):
+            continue
+        q = inning_match_quality(team_name, str(s.get("inning") or ""))
+        # Prefer higher quality; among equals, later innings win.
+        if q > best_q or (q == best_q and q > 0):
+            best_q = q
+            best = s
+    return best if best_q > 0 else None
+
+
+def team_for_inning(match: dict, score_obj: dict, teams: list[str]) -> str | None:
+    """Best-matching team for a score row among known sides."""
+    inn = str(score_obj.get("inning") or "")
+    best_t: str | None = None
+    best_q = 0
+    for t in teams:
+        q = inning_match_quality(t, inn)
+        if q > best_q:
+            best_q = q
+            best_t = t
+    return best_t if best_q > 0 else None
+
+
+def teams_in_batting_order(match: dict) -> tuple[str, str]:
+    """Fixture teams reordered by first appearance in the score/innings list."""
+    t0 = full_name(match, 0)
+    t1 = full_name(match, 1)
+    teams = [t0, t1]
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for s in match.get("score") or []:
+        if not isinstance(s, dict):
+            continue
+        owner = team_for_inning(match, s, teams)
+        if owner and owner not in seen:
+            ordered.append(owner)
+            seen.add(owner)
+    for t in teams:
+        if t not in seen:
+            ordered.append(t)
+    if len(ordered) >= 2:
+        return ordered[0], ordered[1]
+    if len(ordered) == 1:
+        other = t1 if ordered[0] == t0 else t0
+        return ordered[0], other
+    return t0, t1
 
 
 def infer_match_format(match: dict) -> str:
@@ -739,13 +808,24 @@ def live_pause_rank(match: dict) -> int:
     return 1 if is_live_break_status(str(match.get("status") or "")) else 0
 
 
+def parse_test_session_number(status: str) -> str | None:
+    """Return 'Session N' from 'Session 3' or '3rd Session' style status text."""
+    s = status or ""
+    m = re.search(r"\bSession\s*(\d+)\b", s, re.I)
+    if m:
+        return f"Session {m.group(1)}"
+    m = re.search(r"\b(\d+)(?:st|nd|rd|th)\s+Session\b", s, re.I)
+    if m:
+        return f"Session {m.group(1)}"
+    return None
+
+
 def test_header_bracket(status: str) -> str:
-    """Build '(Day 1, Session 3)' / '(Day 1 - Stumps)' from API status text."""
+    """Build '(Day 2 - Session 3)' / '(Day 1 - Stumps)' from API status text."""
     s = status or ""
     day_m = re.search(r"\bDay\s*(\d+)\b", s, re.I)
-    session_m = re.search(r"\bSession\s*(\d+)\b", s, re.I)
     day = f"Day {day_m.group(1)}" if day_m else None
-    session = f"Session {session_m.group(1)}" if session_m else None
+    session = parse_test_session_number(s)
 
     break_label = None
     for pat, label in (
@@ -762,11 +842,11 @@ def test_header_bracket(status: str) -> str:
             break
 
     if day and session and break_label:
-        return f"({day}, {session} - {break_label})"
+        return f"({day} - {session} - {break_label})"
     if day and break_label:
         return f"({day} - {break_label})"
     if day and session:
-        return f"({day}, {session})"
+        return f"({day} - {session})"
     if day:
         return f"({day})"
     if session and break_label:
@@ -785,7 +865,10 @@ def strip_test_phase_prefix(status: str) -> str:
     if not s:
         return s
     token = re.compile(
-        rf"^(?:Day\s*\d+|Session\s*\d+|{_TEST_BREAK_RE})\b\s*[-–—:,]?\s*",
+        rf"^(?:Day\s*\d+|"
+        rf"Session\s*\d+|"
+        rf"\d+(?:st|nd|rd|th)\s+Session|"
+        rf"{_TEST_BREAK_RE})\b\s*[-–—:,]?\s*",
         re.I,
     )
     stripped_any = False
@@ -808,8 +891,7 @@ def flatten(
     others: list[str] | None = None,
 ) -> dict:
     phase = match_phase(match)
-    t1 = full_name(match, 0)
-    t2 = full_name(match, 1)
+    t1, t2 = teams_in_batting_order(match)
     s1_obj = latest_score_for_team(match, t1)
     s2_obj = latest_score_for_team(match, t2)
     # Only fall back by position when mapping failed and enough innings exist.
@@ -985,8 +1067,7 @@ FLIP_SHORT_MAX = 33
 def compact_score_line(match: dict) -> str:
     """One-line score for secondary matches on the flip face."""
     phase = match_phase(match)
-    t1 = full_name(match, 0)
-    t2 = full_name(match, 1)
+    t1, t2 = teams_in_batting_order(match)
     s1 = short_name_for(match, t1)
     s2 = short_name_for(match, t2)
     s1_obj = latest_score_for_team(match, t1)
