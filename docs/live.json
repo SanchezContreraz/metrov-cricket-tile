@@ -25,11 +25,11 @@
   "venue": "Melbourne Cricket Ground, Melbourne",
   "preference": "intl_major",
   "match_id": "5a984dfc-39ac-4833-9d0b-5b080533c12e",
-  "updated": "2026-12-27T04:56:43Z",
+  "updated": "2026-12-27T04:57:12Z",
   "matchEnded": false,
-  "mode": "discovery",
+  "mode": "refresh",
   "source": "cricapi",
-  "hitsToday": 16,
+  "hitsToday": 17,
   "hitsLimit": 100,
-  "totalRows": 65
+  "totalRows": null
 }
