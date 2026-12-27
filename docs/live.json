@@ -25,11 +25,11 @@
   "venue": "Maharashtra Cricket Association Stadium, Pune",
   "preference": "india_men_intl",
   "match_id": "f39855ec-4746-4f00-9de8-f6623a4ee5e6",
-  "updated": "2026-12-27T17:56:35Z",
+  "updated": "2026-12-27T18:31:50Z",
   "matchEnded": true,
   "mode": "refresh",
   "source": "cricapi",
-  "hitsToday": 73,
+  "hitsToday": 1,
   "hitsLimit": 100,
   "totalRows": null
 }
