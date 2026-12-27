@@ -34,8 +34,6 @@ INFO_HIT_COST = 1
 HIT_RESERVE = 5
 DISCOVERY_MIN_INTERVAL_SEC = 3 * 60 * 60  # max wait between full scans
 UPCOMING_DISCOVERY_BUFFER_SEC = 2 * 60  # rediscover 2m after a preferred upcoming start
-# While front LIVE is on stumps/lunch/etc., rescan so an active LIVE can take over.
-DISCOVERY_BREAK_RESYNC_SEC = 30 * 60
 
 # Skip CricketData calls overnight IST to save the 100 hits/day budget.
 IST = ZoneInfo("Asia/Kolkata")
@@ -262,9 +260,7 @@ def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None
 def needs_discovery(state: dict, previous: dict) -> bool:
     """Full currentMatches scan when due; otherwise cheap match_info on the pin.
 
-    Due when: no pin, scheduled next_discovery_at reached, 3h since last discovery,
-    or front LIVE is on a break and it has been ≥30m since last discovery (so an
-    active LIVE can displace stumps/lunch/tea).
+    Due when: no pin, scheduled next_discovery_at reached, or 3h since last discovery.
     Preferred UPCOMING matches set next_discovery_at to start+2m during discovery.
     """
     pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
@@ -284,17 +280,7 @@ def needs_discovery(state: dict, previous: dict) -> bool:
         return True
     if last.tzinfo is None:
         last = last.replace(tzinfo=timezone.utc)
-    age = (now - last).total_seconds()
-    if age >= DISCOVERY_MIN_INTERVAL_SEC:
-        return True
-    # Stumps/lunch on front: don't wait a full 3h to promote an in-progress LIVE.
-    if (
-        str(previous.get("status") or "") == "LIVE"
-        and is_live_break_status(str(previous.get("summary") or ""))
-        and age >= DISCOVERY_BREAK_RESYNC_SEC
-    ):
-        return True
-    return False
+    return (now - last).total_seconds() >= DISCOVERY_MIN_INTERVAL_SEC
 
 
 def norm(text: str) -> str:
