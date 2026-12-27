@@ -34,6 +34,10 @@ INFO_HIT_COST = 1
 HIT_RESERVE = 5
 DISCOVERY_MIN_INTERVAL_SEC = 3 * 60 * 60  # max wait between full scans
 UPCOMING_DISCOVERY_BUFFER_SEC = 2 * 60  # rediscover 2m after a preferred upcoming start
+# ICC daytime Test: 2h + 40m lunch + 2h + 20m tea + 2h. Resume wakes after breaks:
+TEST_SESSION2_RESUME_SEC = (2 * 60 + 40) * 60 + UPCOMING_DISCOVERY_BUFFER_SEC  # +2h40m +2m
+TEST_SESSION3_RESUME_SEC = (5 * 60) * 60 + UPCOMING_DISCOVERY_BUFFER_SEC  # +5h +2m
+TEST_MATCH_MAX_DAYS = 5  # reuse Day-1 clock for Days 2–5
 
 # Skip CricketData calls overnight IST to save the 100 hits/day budget.
 IST = ZoneInfo("Asia/Kolkata")
@@ -213,6 +217,12 @@ def match_start_dt(match: dict) -> datetime | None:
     return parse_iso(str(match.get("dateTimeGMT") or match.get("date") or ""))
 
 
+def _as_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def soonest_preferred_upcoming_wake(matches: list[dict], cfg: dict) -> datetime | None:
     """Earliest (start + 2m) among allowlisted UPCOMING matches."""
     soonest: datetime | None = None
@@ -225,43 +235,100 @@ def soonest_preferred_upcoming_wake(matches: list[dict], cfg: dict) -> datetime 
         start = match_start_dt(match)
         if start is None:
             continue
-        if start.tzinfo is None:
-            start = start.replace(tzinfo=timezone.utc)
+        start = _as_utc(start)
         wake = start + timedelta(seconds=UPCOMING_DISCOVERY_BUFFER_SEC)
         if soonest is None or wake < soonest:
             soonest = wake
     return soonest
 
 
+def soonest_test_session_wake(
+    matches: list[dict], cfg: dict, now: datetime | None = None
+) -> datetime | None:
+    """Earliest ICC session-resume wake among preferred LIVE/UPCOMING Tests.
+
+    Reuses Day-1 start clock each day for up to 5 days:
+      session 2 ≈ start + 2h40m + 2m (after lunch)
+      session 3 ≈ start + 5h + 2m (after tea)
+    Days 2–5 also wake at that day's start + 2m (morning session after stumps).
+    Day-night Tests are not given a separate schedule.
+    """
+    now = _as_utc(now or datetime.now(timezone.utc))
+    soonest: datetime | None = None
+    for match in matches:
+        phase = match_phase(match)
+        if phase not in {"LIVE", "UPCOMING"}:
+            continue
+        if infer_match_format(match) != "TEST":
+            continue
+        rank, _ = classify_rank(match, cfg)
+        if rank >= 999:
+            continue
+        start = match_start_dt(match)
+        if start is None:
+            continue
+        start = _as_utc(start)
+
+        for day_offset in range(TEST_MATCH_MAX_DAYS):
+            day = start.date() + timedelta(days=day_offset)
+            day_start = datetime(
+                day.year,
+                day.month,
+                day.day,
+                start.hour,
+                start.minute,
+                start.second,
+                tzinfo=timezone.utc,
+            )
+            offsets: list[int] = [
+                TEST_SESSION2_RESUME_SEC,
+                TEST_SESSION3_RESUME_SEC,
+            ]
+            # Day 1 start+2m comes from upcoming wake; later days need morning resume.
+            if day_offset >= 1:
+                offsets.insert(0, UPCOMING_DISCOVERY_BUFFER_SEC)
+            for off in offsets:
+                wake = day_start + timedelta(seconds=off)
+                if wake <= now:
+                    continue
+                if soonest is None or wake < soonest:
+                    soonest = wake
+    return soonest
+
+
 def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None:
-    """Set next_discovery_at from preferred upcoming (start+2m), else last + 3h."""
+    """Set next_discovery_at to the soonest of: upcoming+2m, Test session resume, 3h."""
     now = datetime.now(timezone.utc)
+    candidates: list[tuple[datetime, str]] = []
+
     wake = soonest_preferred_upcoming_wake(matches, cfg)
     if wake is not None:
-        # If wake is already past, discover again on the next Actions tick.
         if wake < now:
             wake = now
-        state["next_discovery_at"] = (
-            wake.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-        )
-        state["next_discovery_reason"] = "upcoming_plus_2m"
-        return
+        candidates.append((_as_utc(wake), "upcoming_plus_2m"))
+
+    test_wake = soonest_test_session_wake(matches, cfg, now)
+    if test_wake is not None:
+        candidates.append((_as_utc(test_wake), "test_session_resume"))
 
     last = parse_iso(str(state.get("last_discovery") or "")) or now
-    if last.tzinfo is None:
-        last = last.replace(tzinfo=timezone.utc)
-    nxt = last + timedelta(seconds=DISCOVERY_MIN_INTERVAL_SEC)
+    last = _as_utc(last)
+    candidates.append(
+        (last + timedelta(seconds=DISCOVERY_MIN_INTERVAL_SEC), "interval_3h")
+    )
+
+    nxt, reason = min(candidates, key=lambda x: x[0])
     state["next_discovery_at"] = (
         nxt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     )
-    state["next_discovery_reason"] = "interval_3h"
+    state["next_discovery_reason"] = reason
 
 
 def needs_discovery(state: dict, previous: dict) -> bool:
     """Full currentMatches scan when due; otherwise cheap match_info on the pin.
 
     Due when: no pin, scheduled next_discovery_at reached, or 3h since last discovery.
-    Preferred UPCOMING matches set next_discovery_at to start+2m during discovery.
+    Wakes include preferred upcoming start+2m and Test session-resume times.
     """
     pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
     if not pinned:
