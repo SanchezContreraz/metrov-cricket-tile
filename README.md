@@ -28,8 +28,10 @@ CricketData (Lifetime Free, 100 hits/day)
 6. International: AUS, ENG, SA, NZ, WI, SL, AFG  
 7. Other WPL teams  
 8. International: BAN, ZIM, IRE, CAN, NAM, NEP, NED, SCO, UAE, USA  
-9. Indian domestic only: Ranji, Duleep, Irani, Vijay Hazare, Syed Mushtaq Ali  
-10. International women's  
+9. Mumbai (Indian domestic)  
+10. Maharashtra (Indian domestic)  
+11. Other Indian domestic (Ranji / Duleep / Irani / Vijay Hazare / SMA)  
+12. International women's  
 
 ### COMPLETED front (when nothing is LIVE)
 

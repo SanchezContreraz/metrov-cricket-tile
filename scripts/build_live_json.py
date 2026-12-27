@@ -416,6 +416,33 @@ def is_indian_domestic(blob: str, cfg: dict) -> bool:
     return contains_any(blob, cfg.get("indian_domestic_markers") or [])
 
 
+def _domestic_team_hit(blob: str, names: list[str]) -> bool:
+    for name in names:
+        n = norm(name)
+        if not n:
+            continue
+        if re.search(rf"\b{re.escape(n)}\b", blob):
+            return True
+    return False
+
+
+def preferred_domestic_tier(blob: str, cfg: dict) -> str | None:
+    """Within Indian domestic: Mumbai first, then Maharashtra; else None."""
+    if not is_indian_domestic(blob, cfg):
+        return None
+    if is_ipl(blob, cfg) or is_wpl(blob, cfg):
+        return None
+    pref = cfg.get("preferred_domestic_teams") or {}
+    mumbai = list(pref.get("mumbai") or ["Mumbai"])
+    maha = list(pref.get("maharashtra") or ["Maharashtra"])
+    # Avoid treating IPL "Mumbai Indians" as the Ranji Mumbai side.
+    if _domestic_team_hit(blob, mumbai) and "mumbai indians" not in blob:
+        return "mumbai_domestic"
+    if _domestic_team_hit(blob, maha):
+        return "maharashtra_domestic"
+    return None
+
+
 def is_blocked_local(blob: str, cfg: dict) -> bool:
     if contains_any(blob, cfg.get("blocklist_markers") or []):
         # Don't block if it's clearly IPL/WPL/allowed domestic/international.
@@ -563,12 +590,17 @@ def classify_rank(match: dict, cfg: dict) -> tuple[int, str]:
         and looks_international(blob, match)
     ):
         return 8, "intl_other"
-    # 9 Allowed Indian domestic trophies
+    # 9–11 Indian domestic: Mumbai → Maharashtra → others
     if is_indian_domestic(blob, cfg):
-        return 9, "indian_domestic"
-    # 10 International women's (non-India; India Women is rank 3)
+        tier = preferred_domestic_tier(blob, cfg)
+        if tier == "mumbai_domestic":
+            return 9, "mumbai_domestic"
+        if tier == "maharashtra_domestic":
+            return 10, "maharashtra_domestic"
+        return 11, "indian_domestic"
+    # 12 International women's (non-India; India Women is rank 3)
     if is_intl_womens(blob, match, cfg):
-        return 10, "intl_womens"
+        return 12, "intl_womens"
 
     return 999, "excluded"
 
@@ -1400,11 +1432,10 @@ def main() -> int:
     ]
 
     # If we're stuck on a completed domestic/WPL front, spend remaining hits to repick.
-    bad_completed_front = str(previous.get("preference") or "") in {
-        "indian_domestic",
-        "mi_wpl",
-        "wpl",
-    } and str(previous.get("status") or "") == "COMPLETED"
+    bad_completed_front = str(previous.get("preference") or "") in set(
+        cfg.get("completed_front_exclude")
+        or ["mumbai_domestic", "maharashtra_domestic", "indian_domestic", "mi_wpl", "wpl"]
+    ) and str(previous.get("status") or "") == "COMPLETED"
     discover_reserve = 0 if bad_completed_front else HIT_RESERVE
 
     try:
