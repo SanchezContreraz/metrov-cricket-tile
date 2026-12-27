@@ -1,6 +1,6 @@
 {
   "pinned_match_id": "f39855ec-4746-4f00-9de8-f6623a4ee5e6",
-  "last_discovery": "2026-12-27T14:16:54Z",
-  "next_discovery_at": "2026-12-27T16:32:00Z",
-  "next_discovery_reason": "test_session_resume"
+  "last_discovery": "2026-12-27T16:45:19Z",
+  "next_discovery_at": "2026-12-27T19:45:19Z",
+  "next_discovery_reason": "interval_3h"
 }
