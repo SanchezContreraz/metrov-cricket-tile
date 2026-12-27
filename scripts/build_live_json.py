@@ -883,7 +883,10 @@ def format_one_innings(
     if closed:
         try:
             if w is not None and int(w) >= 10:
-                return str(r)  # all out: runs only
+                # All out: runs only on flip; front always includes overs.
+                if flip or o is None or o == "":
+                    return str(r)
+                return f"{r} ({o})"
         except (TypeError, ValueError):
             pass
         # Closed but not all-out/declared (rare): keep r/w.
