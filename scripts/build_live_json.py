@@ -687,14 +687,24 @@ def shorten_women_in_text(text: str) -> str:
     return display_team_name(text) if text else text
 
 
+STATUS_SHORT_MAX = 30
+FLIP_LIVE_PREFIX = "(•)"
+
+
 def format_innings(score_obj: dict | None) -> tuple[str, str]:
+    """Legacy single-innings formatter (kept for debug fields)."""
     if not score_obj:
-        return "-/-", "-"
+        return "", ""
     r = score_obj.get("r")
     w = score_obj.get("w")
     o = score_obj.get("o")
-    score = f"{r}/{w}" if r is not None and w is not None else "-/-"
-    overs = str(o) if o is not None else "-"
+    if r is None:
+        return "", ""
+    if w is not None:
+        score = f"{r}/{w}"
+    else:
+        score = str(r)
+    overs = str(o) if o is not None else ""
     return score, overs
 
 
@@ -780,6 +790,167 @@ def teams_in_batting_order(match: dict) -> tuple[str, str]:
         other = t1 if ordered[0] == t0 else t0
         return ordered[0], other
     return t0, t1
+
+
+def innings_for_team(match: dict, team_name: str) -> list[dict]:
+    """Score rows for team_name in batting order (API score list order)."""
+    t0 = full_name(match, 0)
+    t1 = full_name(match, 1)
+    teams = [t0, t1]
+    rows: list[dict] = []
+    for s in match.get("score") or []:
+        if not isinstance(s, dict):
+            continue
+        if team_for_inning(match, s, teams) == team_name:
+            rows.append(s)
+    return rows
+
+
+def is_declared_innings(score_obj: dict, match: dict | None = None) -> bool:
+    del match  # reserved; declare is detected on the score row itself
+    inn = norm(str(score_obj.get("inning") or ""))
+    if re.search(r"\bdecl(?:ared)?\b", inn):
+        return True
+    for key in ("declared", "isDeclared", "decl"):
+        if score_obj.get(key) in (True, "true", "yes", 1, "1"):
+            return True
+    return False
+
+
+def _innings_index(match: dict, score_obj: dict) -> int:
+    scores = match.get("score") or []
+    for i, s in enumerate(scores):
+        if s is score_obj:
+            return i
+        if isinstance(s, dict) and isinstance(score_obj, dict):
+            if (
+                s.get("inning") == score_obj.get("inning")
+                and s.get("r") == score_obj.get("r")
+                and s.get("w") == score_obj.get("w")
+                and s.get("o") == score_obj.get("o")
+            ):
+                return i
+    return -1
+
+
+def is_closed_innings(
+    match: dict, team_name: str, score_obj: dict, team_rows: list[dict]
+) -> bool:
+    """True when this innings is finished (all out, declared, or superseded)."""
+    if is_declared_innings(score_obj, match):
+        return True
+    try:
+        if score_obj.get("w") is not None and int(score_obj.get("w")) >= 10:
+            return True
+    except (TypeError, ValueError):
+        pass
+    # A later score row exists (any team) → this innings is done.
+    idx = _innings_index(match, score_obj)
+    scores = match.get("score") or []
+    if idx >= 0 and idx < len(scores) - 1:
+        return True
+    # Later innings for the same team.
+    if score_obj in team_rows:
+        pos = team_rows.index(score_obj)
+        if pos < len(team_rows) - 1:
+            return True
+    if bool(match.get("matchEnded")) and team_rows and team_rows[-1] is score_obj:
+        # Final innings of a completed match is closed.
+        return True
+    return False
+
+
+def format_one_innings(
+    match: dict,
+    team_name: str,
+    score_obj: dict,
+    team_rows: list[dict],
+    *,
+    flip: bool,
+) -> str:
+    """Format a single innings: '247', '247/8 dec', '80/2 (22)', flip dec→D."""
+    r = score_obj.get("r")
+    if r is None:
+        return ""
+    w = score_obj.get("w")
+    o = score_obj.get("o")
+    declared = is_declared_innings(score_obj, match)
+    closed = is_closed_innings(match, team_name, score_obj, team_rows)
+
+    if declared:
+        ww = w if w is not None else "?"
+        return f"{r}/{ww} D" if flip else f"{r}/{ww} dec"
+    if closed:
+        try:
+            if w is not None and int(w) >= 10:
+                return str(r)  # all out: runs only
+        except (TypeError, ValueError):
+            pass
+        # Closed but not all-out/declared (rare): keep r/w.
+        if w is not None:
+            return f"{r}/{w}"
+        return str(r)
+    # Open innings (currently batting).
+    if w is not None:
+        base = f"{r}/{w}"
+    else:
+        base = str(r)
+    if not flip and o is not None and o != "":
+        return f"{base} ({o})"
+    return base
+
+
+def format_team_score_stack(
+    match: dict, team_name: str, *, flip: bool = False, latest_only: bool = False
+) -> str:
+    """Multi-innings stack e.g. '247 & 80/2 (22)' or '' if yet to bat."""
+    all_rows = innings_for_team(match, team_name)
+    if not all_rows:
+        return ""
+    use_rows = all_rows[-1:] if latest_only else all_rows
+    parts = [
+        format_one_innings(match, team_name, s, all_rows, flip=flip) for s in use_rows
+    ]
+    parts = [p for p in parts if p]
+    return " & ".join(parts)
+
+
+def front_team_score_line(match: dict, team_name: str) -> str:
+    """e.g. 'RSA  247 & 80/2 (22)' or 'ENG  ' when yet to bat."""
+    short = short_name_for(match, team_name)
+    stack = format_team_score_stack(match, team_name, flip=False)
+    if stack:
+        return f"{short}  {stack}"
+    return f"{short}  "
+
+
+def match_title(match: dict, t1: str, t2: str, cfg: dict) -> str:
+    """IPL/WPL titles use short names; others use display names (Women→W)."""
+    blob = team_blob(match) + " " + series_blob(match)
+    if is_ipl(blob, cfg) or is_wpl(blob, cfg):
+        return f"{short_name_for(match, t1)} vs {short_name_for(match, t2)}"
+    return f"{display_team_name(t1)} vs {display_team_name(t2)}"
+
+
+def shorten_status_line(status: str, match: dict, t1: str, t2: str) -> str:
+    """If status > 30 chars, replace full team names with shortnames."""
+    s = shorten_women_in_text(status or "")
+    if len(s) <= STATUS_SHORT_MAX:
+        return s
+    replacements: list[tuple[str, str]] = []
+    for full in (t1, t2):
+        if not full:
+            continue
+        short = short_name_for(match, full)
+        replacements.append((full, short))
+        disp = display_team_name(full)
+        if disp != full:
+            replacements.append((disp, short))
+    replacements.sort(key=lambda x: len(x[0]), reverse=True)
+    out = s
+    for full, short in replacements:
+        out = re.sub(re.escape(full), short, out, flags=re.I)
+    return out
 
 
 def infer_match_format(match: dict) -> str:
@@ -889,18 +1060,13 @@ def flatten(
     preference_id: str,
     api_info: dict,
     others: list[str] | None = None,
+    cfg: dict | None = None,
 ) -> dict:
+    cfg = cfg or {}
     phase = match_phase(match)
     t1, t2 = teams_in_batting_order(match)
     s1_obj = latest_score_for_team(match, t1)
     s2_obj = latest_score_for_team(match, t2)
-    # Only fall back by position when mapping failed and enough innings exist.
-    scores = match.get("score") or []
-    if s1_obj is None and s2_obj is None and scores:
-        s1_obj = scores[0]
-        if len(scores) >= 2:
-            s2_obj = scores[1]
-
     score1, overs1 = format_innings(s1_obj)
     score2, overs2 = format_innings(s2_obj)
     others = list(others or [])
@@ -908,10 +1074,12 @@ def flatten(
         others.append("-")
     others = others[:2]
 
-    title = f"{display_team_name(t1)} vs {display_team_name(t2)}"
+    title = match_title(match, t1, t2, cfg)
     name = str(match.get("name") or title)
     team1 = short_name_for(match, t1)
     team2 = short_name_for(match, t2)
+    line1 = front_team_score_line(match, t1)
+    line2 = front_team_score_line(match, t2)
     fmt = infer_match_format(match)
     summary = str(match.get("status") or "")
     front_summary = summary
@@ -924,13 +1092,13 @@ def flatten(
             cstatus = f"{cstatus} {bracket}"
             # Header already has Day/Session/Stumps — last line is lead/trail only.
             front_summary = strip_test_phase_prefix(summary)
-    front_summary = shorten_women_in_text(front_summary)
+    front_summary = shorten_status_line(front_summary, match, t1, t2)
     # Bold block on front: match + both score lines + result (≤3 data sources).
     cscores = "\n".join(
         [
             title,
-            f"{team1}  {score1} ({overs1})",
-            f"{team2}  {score2} ({overs2})",
+            line1,
+            line2,
             front_summary,
         ]
     )
@@ -1064,24 +1232,36 @@ def pick_match(matches: list[dict], cfg: dict) -> tuple[dict | None, str]:
 FLIP_SHORT_MAX = 33
 
 
-def compact_score_line(match: dict) -> str:
+def _flip_team_piece(match: dict, team_name: str, *, latest_only: bool) -> str:
+    short = short_name_for(match, team_name)
+    stack = format_team_score_stack(
+        match, team_name, flip=True, latest_only=latest_only
+    )
+    if stack:
+        return f"{short} {stack}"
+    return short
+
+
+def compact_score_line(match: dict, cfg: dict | None = None) -> str:
     """One-line score for secondary matches on the flip face."""
+    del cfg  # title short-names are already used via short_name_for
     phase = match_phase(match)
     t1, t2 = teams_in_batting_order(match)
+    if phase == "LIVE":
+        full = (
+            f"{FLIP_LIVE_PREFIX} {_flip_team_piece(match, t1, latest_only=False)}"
+            f" · {_flip_team_piece(match, t2, latest_only=False)}"
+        )
+        if len(full) <= FLIP_SHORT_MAX:
+            return full
+        return (
+            f"{FLIP_LIVE_PREFIX} {_flip_team_piece(match, t1, latest_only=True)}"
+            f" · {_flip_team_piece(match, t2, latest_only=True)}"
+        )
     s1 = short_name_for(match, t1)
     s2 = short_name_for(match, t2)
-    s1_obj = latest_score_for_team(match, t1)
-    s2_obj = latest_score_for_team(match, t2)
-    scores = match.get("score") or []
-    if s1_obj is None and s2_obj is None and scores:
-        s1_obj = scores[0]
-        if len(scores) >= 2:
-            s2_obj = scores[1]
-    score1, _ = format_innings(s1_obj)
-    score2, _ = format_innings(s2_obj)
-    if phase == "LIVE":
-        return f"LIVE {s1} {score1} · {s2} {score2}"
     status = str(match.get("status") or "Done")
+    status = shorten_status_line(status, match, t1, t2)
     return f"{s1} vs {s2} · {status}"
 
 
@@ -1159,7 +1339,7 @@ def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict) -> list[
     for row in live + completed:
         match = row[-1]
         dt = row[-2]
-        candidates.append((compact_score_line(match), dt))
+        candidates.append((compact_score_line(match, cfg), dt))
         if len(candidates) >= 4:
             break
 
@@ -1339,7 +1519,7 @@ def main() -> int:
         others = pick_other_matches(matches, match_id, cfg)
 
     info = {**info, "_mode": mode}
-    payload = flatten(chosen, pref_id, info, others=others)
+    payload = flatten(chosen, pref_id, info, others=others, cfg=cfg)
     write_json(OUT_PATH, payload)
     save_state(state)
     print(
