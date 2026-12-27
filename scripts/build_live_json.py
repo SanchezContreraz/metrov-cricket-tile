@@ -34,6 +34,8 @@ INFO_HIT_COST = 1
 HIT_RESERVE = 5
 DISCOVERY_MIN_INTERVAL_SEC = 3 * 60 * 60  # max wait between full scans
 UPCOMING_DISCOVERY_BUFFER_SEC = 2 * 60  # rediscover 2m after a preferred upcoming start
+# While front LIVE is on stumps/lunch/etc., rescan so an active LIVE can take over.
+DISCOVERY_BREAK_RESYNC_SEC = 30 * 60
 
 # Skip CricketData calls overnight IST to save the 100 hits/day budget.
 IST = ZoneInfo("Asia/Kolkata")
@@ -260,7 +262,9 @@ def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None
 def needs_discovery(state: dict, previous: dict) -> bool:
     """Full currentMatches scan when due; otherwise cheap match_info on the pin.
 
-    Due when: no pin, scheduled next_discovery_at reached, or 3h since last discovery.
+    Due when: no pin, scheduled next_discovery_at reached, 3h since last discovery,
+    or front LIVE is on a break and it has been ≥30m since last discovery (so an
+    active LIVE can displace stumps/lunch/tea).
     Preferred UPCOMING matches set next_discovery_at to start+2m during discovery.
     """
     pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
@@ -280,7 +284,17 @@ def needs_discovery(state: dict, previous: dict) -> bool:
         return True
     if last.tzinfo is None:
         last = last.replace(tzinfo=timezone.utc)
-    return (now - last).total_seconds() >= DISCOVERY_MIN_INTERVAL_SEC
+    age = (now - last).total_seconds()
+    if age >= DISCOVERY_MIN_INTERVAL_SEC:
+        return True
+    # Stumps/lunch on front: don't wait a full 3h to promote an in-progress LIVE.
+    if (
+        str(previous.get("status") or "") == "LIVE"
+        and is_live_break_status(str(previous.get("summary") or ""))
+        and age >= DISCOVERY_BREAK_RESYNC_SEC
+    ):
+        return True
+    return False
 
 
 def norm(text: str) -> str:
@@ -662,6 +676,16 @@ _TEST_BREAK_RE = (
 )
 
 
+def is_live_break_status(status: str) -> bool:
+    """True when status text indicates play is paused (stumps/lunch/tea/rain/…)."""
+    return bool(re.search(rf"\b(?:{_TEST_BREAK_RE})\b", status or "", flags=re.I))
+
+
+def live_pause_rank(match: dict) -> int:
+    """0 = ball in play (prefer for front); 1 = on a break but still LIVE."""
+    return 1 if is_live_break_status(str(match.get("status") or "")) else 0
+
+
 def test_header_bracket(status: str) -> str:
     """Build '(Day 1, Session 3)' / '(Day 1 - Stumps)' from API status text."""
     s = status or ""
@@ -862,12 +886,11 @@ def empty_payload(reason: str, api_info: dict | None = None) -> dict:
 
 
 def rank_displayable(matches: list[dict], cfg: dict) -> list[tuple[dict, str]]:
-    """LIVE by live preference; if none, COMPLETED front = intl → IPL (no domestic).
+    """LIVE: preference first; within a tier, in-play before stumps/lunch/tea; then start.
 
-    Upcoming and excluded matches are skipped. Flip/other matches still use
-    classify_rank via pick_other_matches.
+    If no LIVE, COMPLETED front = intl → IPL (no domestic). Upcoming/excluded skipped.
     """
-    live: list[tuple[int, str, dict, str]] = []
+    live: list[tuple[int, int, str, dict, str]] = []
     completed: list[tuple[int, str, dict, str]] = []
     for match in matches:
         phase = match_phase(match)
@@ -876,7 +899,7 @@ def rank_displayable(matches: list[dict], cfg: dict) -> list[tuple[dict, str]]:
             pref_rank, pref_id = classify_rank(match, cfg)
             if pref_rank >= 999:
                 continue
-            live.append((pref_rank, dt, match, pref_id))
+            live.append((pref_rank, live_pause_rank(match), dt, match, pref_id))
         elif phase == "COMPLETED":
             pref_rank, pref_id = classify_rank_completed_front(match, cfg)
             if pref_rank >= 999:
@@ -884,8 +907,9 @@ def rank_displayable(matches: list[dict], cfg: dict) -> list[tuple[dict, str]]:
             completed.append((pref_rank, dt, match, pref_id))
 
     if live:
-        live.sort(key=lambda x: (x[0], x[1]))
-        return [(m, pid) for _, _, m, pid in live]
+        # preference, then pause_rank 0 (in play) before 1 (break), then earlier start.
+        live.sort(key=lambda x: (x[0], x[1], x[2]))
+        return [(m, pid) for _, _, _, m, pid in live]
 
     # Preference ascending; within the same tier, newest completed first.
     completed.sort(key=lambda x: x[1], reverse=True)
@@ -976,7 +1000,7 @@ def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict) -> list[
     Returns [other1, other2] for the two flip <data> fetches. other1 may hold
     up to three short lines joined by newline; other2 is a single line.
     """
-    live: list[tuple[int, str, dict]] = []
+    live: list[tuple[int, int, str, dict]] = []
     completed: list[tuple[int, str, dict]] = []
     for match in matches:
         mid = str(match.get("id") or "")
@@ -988,17 +1012,19 @@ def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict) -> list[
             continue
         dt = str(match.get("dateTimeGMT") or match.get("date") or "")
         if phase == "LIVE":
-            live.append((pref_rank, dt, match))
+            live.append((pref_rank, live_pause_rank(match), dt, match))
         elif phase == "COMPLETED":
             completed.append((pref_rank, dt, match))
 
-    # LIVE others: preference first, then earlier start within a tier.
-    live.sort(key=lambda x: (x[0], x[1]))
+    # LIVE others: preference, then in-play before break, then earlier start.
+    live.sort(key=lambda x: (x[0], x[1], x[2]))
     # COMPLETED others: newest first, then better preference as tie-break.
     completed.sort(key=lambda x: (x[1], -x[0]), reverse=True)
 
     candidates: list[tuple[str, str]] = []
-    for _, dt, match in live + completed:
+    for row in live + completed:
+        match = row[-1]
+        dt = row[-2]
         candidates.append((compact_score_line(match), dt))
         if len(candidates) >= 4:
             break
