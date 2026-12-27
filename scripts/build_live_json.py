@@ -950,13 +950,26 @@ def format_team_score_stack(
     return " & ".join(parts)
 
 
-def front_team_score_line(match: dict, team_name: str) -> str:
-    """e.g. 'RSA  247 & 80/2 (22)' or 'ENG  ' when yet to bat."""
+def front_team_score_line(
+    match: dict, team_name: str, name_width: int | None = None
+) -> str:
+    """Pad short name to name_width, then one space, then score (or blank if yet to bat)."""
     short = short_name_for(match, team_name)
+    width = name_width if name_width is not None else len(short)
+    label = short.ljust(width)
     stack = format_team_score_stack(match, team_name, flip=False)
     if stack:
-        return f"{short}  {stack}"
-    return f"{short}  "
+        return f"{label} {stack}"
+    return f"{label} "
+
+
+def front_score_lines(match: dict, t1: str, t2: str) -> tuple[str, str]:
+    """Both front score lines with short names padded so scores line up."""
+    w = max(len(short_name_for(match, t1)), len(short_name_for(match, t2)))
+    return (
+        front_team_score_line(match, t1, name_width=w),
+        front_team_score_line(match, t2, name_width=w),
+    )
 
 
 def match_title(match: dict, t1: str, t2: str, cfg: dict) -> str:
@@ -1113,8 +1126,7 @@ def flatten(
     name = str(match.get("name") or title)
     team1 = short_name_for(match, t1)
     team2 = short_name_for(match, t2)
-    line1 = front_team_score_line(match, t1)
-    line2 = front_team_score_line(match, t2)
+    line1, line2 = front_score_lines(match, t1, t2)
     fmt = infer_match_format(match)
     summary = str(match.get("status") or "")
     front_summary = summary

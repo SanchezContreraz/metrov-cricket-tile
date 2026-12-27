@@ -1,11 +1,11 @@
 {
   "cstatus": "LIVE TEST (Day 2 - Stumps)",
-  "cscores": "Australia vs New Zealand\nAUS  228 (75.4)\nNZ  109/3 (45)\nNew Zealand trail by 119 runs",
+  "cscores": "Australia vs New Zealand\nAUS 228 (75.4)\nNZ  109/3 (45)\nNew Zealand trail by 119 runs",
   "cothers": "(•) RSA 247 · ENG 8/0\n(•) GUJ 164/2 · MUM\n(•) JHKD 119/2 · HYD\n(•) SAUR 139/1 · HAR",
   "head": "LIVE TEST (Day 2 - Stumps)",
-  "scores": "Australia vs New Zealand\nAUS  228 (75.4)\nNZ  109/3 (45)\nNew Zealand trail by 119 runs",
+  "scores": "Australia vs New Zealand\nAUS 228 (75.4)\nNZ  109/3 (45)\nNew Zealand trail by 119 runs",
   "flip": "(•) RSA 247 · ENG 8/0\n(•) GUJ 164/2 · MUM\n(•) JHKD 119/2 · HYD\n(•) SAUR 139/1 · HAR",
-  "front": "LIVE TEST (Day 2 - Stumps)\nAustralia vs New Zealand\nAUS  228 (75.4)\nNZ  109/3 (45)\nNew Zealand trail by 119 runs",
+  "front": "LIVE TEST (Day 2 - Stumps)\nAustralia vs New Zealand\nAUS 228 (75.4)\nNZ  109/3 (45)\nNew Zealand trail by 119 runs",
   "back": "(•) RSA 247 · ENG 8/0\n(•) GUJ 164/2 · MUM\n(•) JHKD 119/2 · HYD\n(•) SAUR 139/1 · HAR",
   "status": "LIVE",
   "match": "Australia vs New Zealand",
@@ -25,11 +25,11 @@
   "venue": "Melbourne Cricket Ground, Melbourne",
   "preference": "intl_major",
   "match_id": "5a984dfc-39ac-4833-9d0b-5b080533c12e",
-  "updated": "2026-12-27T07:24:50Z",
+  "updated": "2026-12-27T07:38:38Z",
   "matchEnded": false,
   "mode": "refresh",
   "source": "cricapi",
-  "hitsToday": 42,
+  "hitsToday": 44,
   "hitsLimit": 100,
   "totalRows": null
 }
