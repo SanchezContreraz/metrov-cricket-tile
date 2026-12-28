@@ -25,11 +25,11 @@
   "venue": "SuperSport Park, Centurion",
   "preference": "intl_major",
   "match_id": "549686c8-e049-479d-8832-a253a3438830",
-  "updated": "2026-12-28T14:35:04Z",
+  "updated": "2026-12-28T15:19:42Z",
   "matchEnded": false,
-  "mode": "discovery",
+  "mode": "refresh",
   "source": "cricapi",
-  "hitsToday": 34,
+  "hitsToday": 35,
   "hitsLimit": 100,
-  "totalRows": 68
+  "totalRows": null
 }
