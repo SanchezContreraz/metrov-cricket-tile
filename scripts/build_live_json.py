@@ -1013,7 +1013,7 @@ def infer_match_format(match: dict) -> str:
 
 
 _TEST_BREAK_RE = (
-    r"Stumps?|Lunch|Tea|Dinner|Drinks|Bad\s*lights?|Rain"
+    r"Stumps?|Lunch|Tea|Dinner|Drinks|Bad\s*lights?|Rain|Break"
 )
 
 
