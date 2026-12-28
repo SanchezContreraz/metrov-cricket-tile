@@ -3,8 +3,9 @@ name: Update live.json
 on:
   schedule:
     # Active window IST 07:30 → 00:30 (quiet 00:30–07:30 IST to save API hits).
-    # UTC: 02:00–18:45 every 15m, plus 19:00 (= 00:30 IST) as the last run.
-    - cron: "*/15 2-18 * * *"
+    # Wake every 5m in UTC 02:00–18:55; script skips most ticks (0 hits) using
+    # adaptive match_info cadence. Last active run: 19:00 UTC (= 00:30 IST).
+    - cron: "*/5 2-18 * * *"
     - cron: "0 19 * * *"
   workflow_dispatch:
     inputs:

@@ -25,9 +25,10 @@ PAGE_SIZE = 25
 USER_AGENT = "metrov-cricket-tile/1.0 (+github-actions)"
 
 # CricketData Lifetime Free = 100 hits/day.
-# Strategy for 15-minute score updates inside that budget:
-#   - Cheap refresh: match_info(id) ≈ 1 hit  → most runs
-#   - Discovery:     currentMatches pages ≈ 1 hit each → rare
+# Strategy:
+#   - Actions wake often (≈5m); script skips most ticks (0 hits).
+#   - Cheap refresh: match_info(id) ≈ 1 hit at an adaptive interval.
+#   - Discovery: currentMatches pages ≈ 1 hit each → rare / multi-LIVE soft refresh.
 # Selection: LIVE by preference first; if none, COMPLETED by preference (skip upcoming).
 LIST_PAGE_HIT_COST = 1
 INFO_HIT_COST = 1
@@ -39,10 +40,38 @@ TEST_SESSION2_RESUME_SEC = (2 * 60 + 40) * 60 + UPCOMING_DISCOVERY_BUFFER_SEC  #
 TEST_SESSION3_RESUME_SEC = (5 * 60) * 60 + UPCOMING_DISCOVERY_BUFFER_SEC  # +5h +2m
 TEST_MATCH_MAX_DAYS = 5  # reuse Day-1 clock for Days 2–5
 
+# Adaptive refresh (match_info) cadence — never burns past the daily cap.
+NORMAL_REFRESH_SEC = 15 * 60
+FAST_LIMITED_SEC = 10 * 60  # priority limited-overs when budget allows
+TEST_SESSION_REFRESH_SEC = 15 * 60  # Tests in-session: mild
+TEST_SESSION_SLOW_SEC = 20 * 60
+MAX_STRETCH_REFRESH_SEC = 30 * 60
+# While ≥2 allowlisted LIVE, rediscover so flip/other LIVE share one scan.
+MULTI_LIVE_DISCOVERY_SEC = 45 * 60
+DISCOVERY_PAGE_ESTIMATE = 3  # hits reserved per expected discovery
+
 # Skip CricketData calls overnight IST to save the 100 hits/day budget.
 IST = ZoneInfo("Asia/Kolkata")
 ACTIVE_START_IST = time(7, 30)   # first hit ~07:30 IST
 ACTIVE_END_IST = time(0, 30)     # last hit ~00:30 IST (inclusive)
+
+# Prefs eligible for faster-than-baseline match_info (ordered by preference).
+FAST_REFRESH_PREFS = {
+    "india_men_intl",
+    "mumbai_indians",
+    "india_intl_others",  # India Women / U19 / A
+    "ipl",
+    "mi_wpl",
+    "intl_major",  # narrowed to AUS/ENG/SA/NZ/WI at runtime
+    "intl_womens",
+}
+FAST_INTL_MAJOR_NATIONS = (
+    "Australia",
+    "England",
+    "South Africa",
+    "New Zealand",
+    "West Indies",
+)
 
 
 def in_active_ist_window(now: datetime | None = None) -> bool:
@@ -327,7 +356,8 @@ def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None
 def needs_discovery(state: dict, previous: dict) -> bool:
     """Full currentMatches scan when due; otherwise cheap match_info on the pin.
 
-    Due when: no pin, scheduled next_discovery_at reached, or 3h since last discovery.
+    Due when: no pin, scheduled next_discovery_at reached, 3h since last discovery,
+    or ≥2 allowlisted LIVE and flip/shared scan is older than 45m.
     Wakes include preferred upcoming start+2m and Test session-resume times.
     """
     pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
@@ -347,7 +377,145 @@ def needs_discovery(state: dict, previous: dict) -> bool:
         return True
     if last.tzinfo is None:
         last = last.replace(tzinfo=timezone.utc)
-    return (now - last).total_seconds() >= DISCOVERY_MIN_INTERVAL_SEC
+    age = (now - last).total_seconds()
+    if age >= DISCOVERY_MIN_INTERVAL_SEC:
+        return True
+    # Multi-LIVE: spend a shared currentMatches scan so flip isn't hours stale.
+    live_count = int(state.get("allowlisted_live_count") or 0)
+    if live_count >= 2 and age >= MULTI_LIVE_DISCOVERY_SEC:
+        return True
+    return False
+
+
+def minutes_until_active_end(now: datetime | None = None) -> float:
+    """Minutes left in the IST active window (until 00:30 IST)."""
+    local = (now or datetime.now(timezone.utc)).astimezone(IST)
+    if not in_active_ist_window(local):
+        return 0.0
+    if local.time() <= ACTIVE_END_IST:
+        end = datetime.combine(local.date(), ACTIVE_END_IST, tzinfo=IST)
+    else:
+        # 07:30–23:59 → window ends at next calendar day's 00:30 IST.
+        end = datetime.combine(
+            local.date() + timedelta(days=1), ACTIVE_END_IST, tzinfo=IST
+        )
+    return max(0.0, (end - local).total_seconds() / 60.0)
+
+
+def count_allowlisted_live(matches: list[dict], cfg: dict) -> int:
+    n = 0
+    for match in matches:
+        if match_phase(match) != "LIVE":
+            continue
+        rank, _ = classify_rank(match, cfg)
+        if rank < 999:
+            n += 1
+    return n
+
+
+def pref_eligible_for_fast_refresh(previous: dict) -> bool:
+    pref = str(previous.get("preference") or "")
+    if pref not in FAST_REFRESH_PREFS:
+        return False
+    if pref != "intl_major":
+        return True
+    blob = norm(
+        f"{previous.get('match') or ''} {previous.get('detail') or ''} "
+        f"{previous.get('team1_name') or ''} {previous.get('team2_name') or ''}"
+    )
+    return any(norm(n) in blob for n in FAST_INTL_MAJOR_NATIONS)
+
+
+def estimate_discovery_hit_buffer(state: dict, active_left_min: float) -> int:
+    """Reserve hits for upcoming discoveries so refresh cadence can't starve them."""
+    # Baseline 3h discoveries for the rest of the active window.
+    n = max(1, int(active_left_min / 180.0) + 1)
+    if int(state.get("allowlisted_live_count") or 0) >= 2:
+        n += max(0, int(active_left_min / 45.0))
+    # Session / upcoming wakes already fold into next_discovery_at; keep a small cushion.
+    n += 1
+    return min(30, n * DISCOVERY_PAGE_ESTIMATE)
+
+
+def compute_refresh_interval_sec(
+    state: dict, previous: dict, info: dict
+) -> tuple[int, str]:
+    """Choose match_info cadence from budget + match type. Returns (seconds, reason)."""
+    try:
+        hits_today = int(info.get("hitsToday") or 0)
+    except (TypeError, ValueError):
+        hits_today = 0
+    try:
+        hits_limit = int(info.get("hitsLimit") or 100)
+    except (TypeError, ValueError):
+        hits_limit = 100
+    hits_left = max(0, hits_limit - hits_today - HIT_RESERVE)
+    active_left_min = minutes_until_active_end()
+    if active_left_min <= 0:
+        return NORMAL_REFRESH_SEC, "quiet_or_ended"
+
+    discovery_buffer = estimate_discovery_hit_buffer(state, active_left_min)
+    refresh_budget = max(0, hits_left - discovery_buffer)
+    status = str(previous.get("status") or "")
+    fmt = str(previous.get("format") or "").upper()
+    priority = status == "LIVE" and pref_eligible_for_fast_refresh(previous)
+
+    def stretch_interval() -> tuple[int, str]:
+        if refresh_budget <= 0:
+            return MAX_STRETCH_REFRESH_SEC, "budget_exhausted"
+        raw = int((active_left_min * 60.0) / max(1, refresh_budget))
+        return min(max(raw, NORMAL_REFRESH_SEC), MAX_STRETCH_REFRESH_SEC), "budget_stretch"
+
+    ticks_needed_15 = max(1.0, active_left_min / 15.0)
+    if not priority:
+        if refresh_budget < ticks_needed_15:
+            return stretch_interval()
+        return NORMAL_REFRESH_SEC, "normal"
+
+    # Priority LIVE
+    on_break = is_live_break_status(str(previous.get("summary") or ""))
+    if fmt == "TEST" and on_break:
+        return NORMAL_REFRESH_SEC, "test_break"
+
+    if fmt == "TEST":
+        if refresh_budget >= active_left_min / 15.0:
+            return TEST_SESSION_REFRESH_SEC, "test_session"
+        if refresh_budget >= active_left_min / 20.0:
+            return TEST_SESSION_SLOW_SEC, "test_session_slow"
+        return stretch_interval()
+
+    # Limited overs (and other priority non-Test): aim 10m when affordable.
+    if refresh_budget >= (active_left_min / 10.0) + 2:
+        return FAST_LIMITED_SEC, "fast_limited"
+    if refresh_budget >= ticks_needed_15:
+        return NORMAL_REFRESH_SEC, "normal_priority"
+    return stretch_interval()
+
+
+def should_skip_api_tick(
+    state: dict, previous: dict, info: dict, *, force: bool
+) -> tuple[bool, int, str]:
+    """Whether this Actions wake should make zero CricketData calls."""
+    interval, reason = compute_refresh_interval_sec(state, previous, info)
+    state["refresh_interval_sec"] = interval
+    state["refresh_interval_reason"] = reason
+    if force:
+        return False, interval, reason
+    # Discovery due → never skip (shared multi-match / schedule wakes).
+    if needs_discovery(state, previous):
+        return False, interval, "discovery_due"
+
+    last_hit = parse_iso(
+        str(state.get("last_api_hit_at") or previous.get("updated") or "")
+    )
+    if last_hit is None:
+        return False, interval, reason
+    if last_hit.tzinfo is None:
+        last_hit = last_hit.replace(tzinfo=timezone.utc)
+    age = (datetime.now(timezone.utc) - last_hit).total_seconds()
+    if age >= interval:
+        return False, interval, reason
+    return True, interval, reason
 
 
 def norm(text: str) -> str:
@@ -1450,6 +1618,19 @@ def main() -> int:
         "hitsToday": prev_hits,
         "hitsLimit": previous.get("hitsLimit") or 100,
     }
+
+    skip, interval, interval_reason = should_skip_api_tick(
+        state, previous, info, force=force
+    )
+    if skip:
+        print(
+            f"Skip API tick: refresh every {interval}s ({interval_reason}); "
+            f"keeping previous live.json (hitsToday={info.get('hitsToday')})",
+            file=sys.stderr,
+        )
+        # Do not write state/live.json — avoids empty Actions commits every 5m.
+        return 0
+
     chosen: dict | None = None
     matches: list[dict] = []
     pref_id = str(previous.get("preference") or "other")
@@ -1478,7 +1659,11 @@ def main() -> int:
             if chosen:
                 state["pinned_match_id"] = str(chosen.get("id") or "")
             did_discovery = True
-            print(f"Discovery scanned {len(matches)} matches")
+            state["allowlisted_live_count"] = count_allowlisted_live(matches, cfg)
+            print(
+                f"Discovery scanned {len(matches)} matches "
+                f"(allowlisted LIVE={state['allowlisted_live_count']})"
+            )
         else:
             pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
             if not pinned:
@@ -1489,6 +1674,7 @@ def main() -> int:
                 if chosen:
                     state["pinned_match_id"] = str(chosen.get("id") or "")
                 did_discovery = True
+                state["allowlisted_live_count"] = count_allowlisted_live(matches, cfg)
             elif not can_afford(info, INFO_HIT_COST, reserve=discover_reserve):
                 # Never keep serving an excluded completed-front match.
                 if bad_completed_front:
@@ -1522,6 +1708,7 @@ def main() -> int:
                     if chosen:
                         state["pinned_match_id"] = str(chosen.get("id") or "")
                     did_discovery = True
+                    state["allowlisted_live_count"] = count_allowlisted_live(matches, cfg)
                 else:
                     chosen = data
                     phase = match_phase(chosen)
@@ -1537,6 +1724,9 @@ def main() -> int:
                             if chosen:
                                 state["pinned_match_id"] = str(chosen.get("id") or "")
                             did_discovery = True
+                            state["allowlisted_live_count"] = count_allowlisted_live(
+                                matches, cfg
+                            )
                         else:
                             # Keep pin so the next ticks use cheap match_info, not rediscovery.
                             pref_id = cid
@@ -1548,11 +1738,16 @@ def main() -> int:
                         else:
                             _, pref_id = classify_rank(chosen, cfg)
 
+        # Any successful API path counts toward adaptive cadence.
+        state["last_api_hit_at"] = utc_now()
+
         if did_discovery and matches:
+            state["allowlisted_live_count"] = count_allowlisted_live(matches, cfg)
             schedule_next_discovery(state, matches, cfg)
             print(
                 f"Next discovery at {state.get('next_discovery_at')} "
-                f"({state.get('next_discovery_reason')})"
+                f"({state.get('next_discovery_reason')}); "
+                f"refresh every {interval}s ({interval_reason})"
             )
     except (
         urllib.error.URLError,
@@ -1587,7 +1782,8 @@ def main() -> int:
     print(
         f"Wrote {OUT_PATH} | mode={mode} | status={payload.get('status')} | "
         f"match={payload.get('match')} | preference={payload.get('preference')} | "
-        f"hitsToday={info.get('hitsToday')} | other1={payload.get('other1')}"
+        f"hitsToday={info.get('hitsToday')} | refresh={interval}s/{interval_reason} | "
+        f"other1={payload.get('other1')}"
     )
     return 0
 

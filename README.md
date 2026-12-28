@@ -4,17 +4,19 @@ Lifetime-free cricket score feed for **MetroV** custom tiles.
 
 ```text
 CricketData (Lifetime Free, 100 hits/day)
-    → GitHub Actions every 15 minutes (IST 07:30 → 00:30 only)
+    → GitHub Actions every 5 minutes (IST 07:30 → 00:30 only; most ticks skip API)
     → docs/live.json on GitHub Pages (flat JSON, no API key)
-    → MetroV <data> + flip faces
+    → MetroV <data> + flip faces (MetroV poll still 15m)
 ```
 
-**API quiet window:** no CricketData calls from **after 00:30 until 07:30 IST** (~28 scheduled runs skipped / day). Manual **Actions → Run workflow** with **force** refreshes anyway.
+**API quiet window:** no CricketData calls from **after 00:30 until 07:30 IST**. Manual **Actions → Run workflow** with **force** refreshes anyway.
 
 **Hit budget (typical):**
-- **LIVE** pin refresh: **~1 hit / 15 min** (~4/hour). ~16 hits by mid‑morning is normal for a live match.
-- **Discovery** (list pages): at least every **~3 hours**; **2 minutes after** a preferred **upcoming** start; and for preferred **Tests**, around **session 2 / session 3 resume** (after lunch/tea: start+2h40m+2m and start+5h+2m, reusing Day-1 clock on later days).
-- Flip “others” are refreshed on discovery; between discoveries they stay as last scanned.
+- **Actions** wake ~every **5m**; the script **skips** most wakes (0 hits) until the adaptive refresh interval elapses.
+- **LIVE** pin refresh (`match_info`, 1 hit): usually **~15m**; priority limited-overs (India men / MI / India Women / IPL / MI-WPL / AUS·ENG·SA·NZ·WI / intl women) can go **~10m** when budget allows; Tests in-session stay **~15–20m** (not on lunch/tea/stumps).
+- Cadence **slows automatically** if remaining hits can’t cover the rest of the active window (hard reserve 5 → never exceed 100).
+- **Discovery** (list pages): ~every **3h**, upcoming **start+2m**, Test session resumes, and when **≥2 allowlisted LIVE** about every **45m** (one scan refreshes front + flip together).
+- Flip “others” update on discovery (and that multi-LIVE shared scan); plain `match_info` refreshes **front only**.
 
 ## Preference order
 
@@ -123,22 +125,23 @@ Tap opens [Cricbuzz](https://www.cricbuzz.com/).
 2. **No LIVE?** → show **COMPLETED** only, again by preference (newest within a tier).  
 3. **Upcoming** fixtures are not shown on the tile.
 
-`other1..3` use the same rules (next matches after the primary). They are filled during **discovery** (no extra hits) and cached until the next discovery; the primary score still refreshes every 15 minutes via `match_info`.
+`other1..3` use the same rules (next matches after the primary). They are filled during **discovery** (shared with multi-LIVE scans); plain `match_info` updates the front pin only.
 
-## How we stay ≤100 hits/day with 15‑minute scores
+## How we stay ≤100 hits/day
 
-MetroV’s 15‑minute refresh hits **GitHub Pages only** (0 CricketData hits).
+MetroV’s 15‑minute refresh hits **GitHub Pages only** (0 CricketData hits). Actions may wake every **5m**; most wakes **skip** the API.
 
 | Mode | When | Endpoint | Cost |
 |------|------|----------|------|
-| **Refresh** (usual) | Every 15 min while a match is pinned | `match_info?id=…` | **~1 hit** |
-| **Discovery** | No pin, match ended, or every ~3 hours | `currentMatches` pages | ~1 hit/page |
+| **Skip** | Adaptive interval not elapsed | — | **0** |
+| **Refresh** | Interval elapsed (≈10–20m by match/budget) | `match_info?id=…` | **~1 hit** |
+| **Discovery** | Schedule wakes, or ≥2 LIVE every ~45m | `currentMatches` pages | ~1 hit/page |
 
-Example: ~90 refreshes + a few discoveries ≈ **under 100 hits/day**.
+Budget math reserves hits for remaining discoveries and **never** spends the last 5.
 
 ## Limits (honest)
 
-- MetroV web data refresh cannot go below **15 minutes** (no native 30s). Flip animation can be faster; JSON cannot.  
+- MetroV web data refresh cannot go below **15 minutes**, so tile lag can still approach ~30m when Actions and MetroV are out of phase; denser Actions + fresher Pages reduces how often that happens.  
 - Preference matching is name/series heuristics — tweak `config/preferences.json` if a series is miscategorised.  
 - GitHub scheduled Actions can drift a few minutes; that is normal on the free tier.
 
