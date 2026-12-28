@@ -18,6 +18,7 @@ CricketData (Lifetime Free, 100 hits/day)
 - Cadence **slows automatically** if remaining hits can’t cover the rest of the active window (hard reserve 5 → never exceed 100).
 - **Discovery** (list pages): warm-up / start+2m / Test sessions; **45m** shared scan only while **flip still has LIVE**; **3h** only if flip has LIVE with a single front; otherwise idle **6h** probe. Flip all-completed → no multi-LIVE / 3h churn.
 - Flip “others” update on discovery (and that multi-LIVE shared scan); plain `match_info` refreshes **front only**.
+- Flip **`(•)`** only while the match is in play; **stumps** keeps the score line but drops the dot (and does not count as flip-LIVE for 45m/3h discovery). Front still shows `LIVE TEST (Day N - Stumps)`.
 
 ## Preference order
 

@@ -359,13 +359,16 @@ def count_allowlisted_live(matches: list[dict], cfg: dict) -> int:
 def count_flip_allowlisted_live(
     matches: list[dict], cfg: dict, primary_id: str
 ) -> int:
-    """Allowlisted LIVE matches excluding the front pin (flip candidates)."""
+    """Allowlisted in-play LIVE on flip (excludes front pin and stumps)."""
     n = 0
     for match in matches:
         mid = str(match.get("id") or "")
         if mid and mid == primary_id:
             continue
         if match_phase(match) != "LIVE":
+            continue
+        # Stumps = end of day — not "live" for flip dot / multi-LIVE cadence.
+        if is_stumps_status(str(match.get("status") or "")):
             continue
         rank, _ = classify_rank(match, cfg)
         if rank < 999:
@@ -1629,14 +1632,17 @@ def compact_score_line(match: dict, cfg: dict | None = None) -> str:
     phase = match_phase(match)
     t1, t2 = teams_in_batting_order(match)
     if phase == "LIVE":
+        # Stumps stays score-style but without the live dot until next session.
+        on_stumps = is_stumps_status(str(match.get("status") or ""))
+        prefix = "" if on_stumps else f"{FLIP_LIVE_PREFIX} "
         full = (
-            f"{FLIP_LIVE_PREFIX} {_flip_team_piece(match, t1, latest_only=False)}"
+            f"{prefix}{_flip_team_piece(match, t1, latest_only=False)}"
             f" · {_flip_team_piece(match, t2, latest_only=False)}"
         )
         if len(full) <= FLIP_SHORT_MAX:
             return full
         return (
-            f"{FLIP_LIVE_PREFIX} {_flip_team_piece(match, t1, latest_only=True)}"
+            f"{prefix}{_flip_team_piece(match, t1, latest_only=True)}"
             f" · {_flip_team_piece(match, t2, latest_only=True)}"
         )
     s1 = short_name_for(match, t1)
