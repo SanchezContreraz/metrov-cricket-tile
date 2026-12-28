@@ -1,12 +1,12 @@
 {
   "pinned_match_id": "549686c8-e049-479d-8832-a253a3438830",
-  "last_discovery": "2026-12-28T14:35:04Z",
-  "next_discovery_at": "2026-12-28T16:32:00Z",
+  "last_discovery": "2026-12-28T16:36:03Z",
+  "next_discovery_at": "2026-12-29T08:02:00Z",
   "next_discovery_reason": "test_session_resume",
   "refresh_interval_sec": 900,
-  "refresh_interval_reason": "test_session",
-  "last_api_hit_at": "2026-12-28T15:35:44Z",
-  "match_window_mode": "live_test",
+  "refresh_interval_reason": "stumps",
+  "last_api_hit_at": "2026-12-28T16:36:03Z",
+  "match_window_mode": "stumps",
   "allowlisted_live_count": 2,
   "flip_has_live": false,
   "next_preferred_start_at": ""
