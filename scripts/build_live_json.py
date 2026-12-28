@@ -892,6 +892,15 @@ def is_closed_innings(
     return False
 
 
+def is_limited_overs(match: dict) -> bool:
+    """True for ODI / T20 / T20I (and similar), where completed innings keep overs."""
+    fmt = infer_match_format(match).upper().replace(" ", "")
+    if fmt in {"ODI", "T20", "T20I", "IT20", "LISTA"}:
+        return True
+    mt = str(match.get("matchType") or "").strip().lower().replace(" ", "")
+    return mt in {"odi", "t20", "t20i", "it20", "lista"}
+
+
 def format_one_innings(
     match: dict,
     team_name: str,
@@ -914,17 +923,24 @@ def format_one_innings(
         return f"{r}/{ww} D" if flip else f"{r}/{ww} dec"
     if closed:
         try:
-            if w is not None and int(w) >= 10:
-                # All out: runs only on flip; front always includes overs.
-                if flip or o is None or o == "":
-                    return str(r)
-                return f"{r} ({o})"
+            all_out = w is not None and int(w) >= 10
         except (TypeError, ValueError):
-            pass
-        # Closed but not all-out/declared (rare): keep r/w.
-        if w is not None:
-            return f"{r}/{w}"
-        return str(r)
+            all_out = False
+        if all_out:
+            base = str(r)
+        elif w is not None:
+            base = f"{r}/{w}"
+        else:
+            base = str(r)
+        # Front: overs for all-out always; for limited overs, both completed innings.
+        if (
+            not flip
+            and o is not None
+            and o != ""
+            and (all_out or is_limited_overs(match))
+        ):
+            return f"{base} ({o})"
+        return base
     # Open innings (currently batting).
     if w is not None:
         base = f"{r}/{w}"
