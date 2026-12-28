@@ -27,26 +27,29 @@ USER_AGENT = "metrov-cricket-tile/1.0 (+github-actions)"
 # CricketData Lifetime Free = 100 hits/day.
 # Strategy:
 #   - Actions wake often (≈5m); script skips most ticks (0 hits).
-#   - Cheap refresh: match_info(id) ≈ 1 hit at an adaptive interval.
+#   - Idle when nothing LIVE (until warm-up / scheduled wakes).
+#   - Cheap refresh: match_info(id) ≈ 1 hit at an adaptive interval while LIVE.
 #   - Discovery: currentMatches pages ≈ 1 hit each → rare / multi-LIVE soft refresh.
 # Selection: LIVE by preference first; if none, COMPLETED by preference (skip upcoming).
 LIST_PAGE_HIT_COST = 1
 INFO_HIT_COST = 1
 HIT_RESERVE = 5
-DISCOVERY_MIN_INTERVAL_SEC = 3 * 60 * 60  # max wait between full scans
+DISCOVERY_MIN_INTERVAL_SEC = 3 * 60 * 60  # used only when flip still has LIVE
+IDLE_DISCOVERY_INTERVAL_SEC = 6 * 60 * 60  # safety probe when slate is idle
 UPCOMING_DISCOVERY_BUFFER_SEC = 2 * 60  # rediscover 2m after a preferred upcoming start
+WARMUP_BEFORE_START_SEC = 10 * 60  # peek 10m before preferred upcoming start
 # ICC daytime Test: 2h + 40m lunch + 2h + 20m tea + 2h. Resume wakes after breaks:
 TEST_SESSION2_RESUME_SEC = (2 * 60 + 40) * 60 + UPCOMING_DISCOVERY_BUFFER_SEC  # +2h40m +2m
 TEST_SESSION3_RESUME_SEC = (5 * 60) * 60 + UPCOMING_DISCOVERY_BUFFER_SEC  # +5h +2m
 TEST_MATCH_MAX_DAYS = 5  # reuse Day-1 clock for Days 2–5
 
-# Adaptive refresh (match_info) cadence — never burns past the daily cap.
+# Adaptive refresh (match_info) cadence — burn budget while LIVE, idle otherwise.
 NORMAL_REFRESH_SEC = 15 * 60
-FAST_LIMITED_SEC = 10 * 60  # priority limited-overs when budget allows
+MIN_FAST_REFRESH_SEC = 5 * 60  # floor when budget allows "as fast as possible"
 TEST_SESSION_REFRESH_SEC = 15 * 60  # Tests in-session: mild
 TEST_SESSION_SLOW_SEC = 20 * 60
 MAX_STRETCH_REFRESH_SEC = 30 * 60
-# While ≥2 allowlisted LIVE, rediscover so flip/other LIVE share one scan.
+# While ≥2 allowlisted LIVE and flip still has LIVE, shared scan ~45m.
 MULTI_LIVE_DISCOVERY_SEC = 45 * 60
 DISCOVERY_PAGE_ESTIMATE = 3  # hits reserved per expected discovery
 
@@ -252,8 +255,10 @@ def _as_utc(dt: datetime) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
-def soonest_preferred_upcoming_wake(matches: list[dict], cfg: dict) -> datetime | None:
-    """Earliest (start + 2m) among allowlisted UPCOMING matches."""
+def soonest_preferred_upcoming_start(
+    matches: list[dict], cfg: dict
+) -> datetime | None:
+    """Earliest start among allowlisted UPCOMING matches."""
     soonest: datetime | None = None
     for match in matches:
         if match_phase(match) != "UPCOMING":
@@ -265,10 +270,25 @@ def soonest_preferred_upcoming_wake(matches: list[dict], cfg: dict) -> datetime 
         if start is None:
             continue
         start = _as_utc(start)
-        wake = start + timedelta(seconds=UPCOMING_DISCOVERY_BUFFER_SEC)
-        if soonest is None or wake < soonest:
-            soonest = wake
+        if soonest is None or start < soonest:
+            soonest = start
     return soonest
+
+
+def soonest_preferred_upcoming_wake(matches: list[dict], cfg: dict) -> datetime | None:
+    """Earliest (start + 2m) among allowlisted UPCOMING matches."""
+    start = soonest_preferred_upcoming_start(matches, cfg)
+    if start is None:
+        return None
+    return start + timedelta(seconds=UPCOMING_DISCOVERY_BUFFER_SEC)
+
+
+def soonest_preferred_warmup_wake(matches: list[dict], cfg: dict) -> datetime | None:
+    """Earliest (start − 10m) warm-up discovery among allowlisted UPCOMING."""
+    start = soonest_preferred_upcoming_start(matches, cfg)
+    if start is None:
+        return None
+    return start - timedelta(seconds=WARMUP_BEFORE_START_SEC)
 
 
 def soonest_test_session_wake(
@@ -325,16 +345,73 @@ def soonest_test_session_wake(
     return soonest
 
 
+def count_allowlisted_live(matches: list[dict], cfg: dict) -> int:
+    n = 0
+    for match in matches:
+        if match_phase(match) != "LIVE":
+            continue
+        rank, _ = classify_rank(match, cfg)
+        if rank < 999:
+            n += 1
+    return n
+
+
+def count_flip_allowlisted_live(
+    matches: list[dict], cfg: dict, primary_id: str
+) -> int:
+    """Allowlisted LIVE matches excluding the front pin (flip candidates)."""
+    n = 0
+    for match in matches:
+        mid = str(match.get("id") or "")
+        if mid and mid == primary_id:
+            continue
+        if match_phase(match) != "LIVE":
+            continue
+        rank, _ = classify_rank(match, cfg)
+        if rank < 999:
+            n += 1
+    return n
+
+
+def update_slate_schedule_state(
+    state: dict, matches: list[dict], cfg: dict
+) -> None:
+    """Persist live counts, flip-LIVE flag, and next preferred upcoming start."""
+    primary = str(state.get("pinned_match_id") or "")
+    state["allowlisted_live_count"] = count_allowlisted_live(matches, cfg)
+    flip_n = count_flip_allowlisted_live(matches, cfg, primary)
+    state["flip_has_live"] = flip_n > 0
+    start = soonest_preferred_upcoming_start(matches, cfg)
+    if start is not None:
+        state["next_preferred_start_at"] = (
+            start.astimezone(timezone.utc)
+            .replace(microsecond=0)
+            .isoformat()
+            .replace("+00:00", "Z")
+        )
+    else:
+        state["next_preferred_start_at"] = ""
+
+
 def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None:
-    """Set next_discovery_at to the soonest of: upcoming+2m, Test session resume, 3h."""
+    """Set next_discovery_at from warm-up, start+2m, Test sessions, idle/multi probes."""
     now = datetime.now(timezone.utc)
+    update_slate_schedule_state(state, matches, cfg)
     candidates: list[tuple[datetime, str]] = []
+
+    warmup = soonest_preferred_warmup_wake(matches, cfg)
+    if warmup is not None:
+        warmup = _as_utc(warmup)
+        if warmup < now:
+            warmup = now
+        candidates.append((warmup, "warmup_t_minus_10m"))
 
     wake = soonest_preferred_upcoming_wake(matches, cfg)
     if wake is not None:
+        wake = _as_utc(wake)
         if wake < now:
             wake = now
-        candidates.append((_as_utc(wake), "upcoming_plus_2m"))
+        candidates.append((wake, "upcoming_plus_2m"))
 
     test_wake = soonest_test_session_wake(matches, cfg, now)
     if test_wake is not None:
@@ -342,9 +419,29 @@ def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None
 
     last = parse_iso(str(state.get("last_discovery") or "")) or now
     last = _as_utc(last)
-    candidates.append(
-        (last + timedelta(seconds=DISCOVERY_MIN_INTERVAL_SEC), "interval_3h")
-    )
+    live_count = int(state.get("allowlisted_live_count") or 0)
+    flip_has = bool(state.get("flip_has_live"))
+
+    if live_count == 0:
+        # Nothing LIVE — probe every 6h until warm-up / upcoming wakes fire.
+        candidates.append(
+            (last + timedelta(seconds=IDLE_DISCOVERY_INTERVAL_SEC), "idle_probe_6h")
+        )
+    elif live_count >= 2 and flip_has:
+        # Shared scan keeps flip LIVE fresh; no extra 3h when flip is all completed.
+        candidates.append(
+            (last + timedelta(seconds=MULTI_LIVE_DISCOVERY_SEC), "multi_live_45m")
+        )
+    elif flip_has:
+        candidates.append(
+            (last + timedelta(seconds=DISCOVERY_MIN_INTERVAL_SEC), "interval_3h")
+        )
+    # else: front-only LIVE, flip completed — rely on upcoming/session wakes only.
+
+    if not candidates:
+        candidates.append(
+            (last + timedelta(seconds=IDLE_DISCOVERY_INTERVAL_SEC), "idle_probe_6h")
+        )
 
     nxt, reason = min(candidates, key=lambda x: x[0])
     state["next_discovery_at"] = (
@@ -356,9 +453,9 @@ def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None
 def needs_discovery(state: dict, previous: dict) -> bool:
     """Full currentMatches scan when due; otherwise cheap match_info on the pin.
 
-    Due when: no pin, scheduled next_discovery_at reached, 3h since last discovery,
-    or ≥2 allowlisted LIVE and flip/shared scan is older than 45m.
-    Wakes include preferred upcoming start+2m and Test session-resume times.
+    Due when: no pin, scheduled next_discovery_at reached, COMPLETED pin not yet
+    rediscovered, or ≥2 allowlisted LIVE with flip LIVE and scan older than 45m.
+    Wakes include warm-up T−10m, preferred upcoming start+2m, and Test sessions.
     """
     pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
     if not pinned:
@@ -367,23 +464,34 @@ def needs_discovery(state: dict, previous: dict) -> bool:
     now = datetime.now(timezone.utc)
     next_at = parse_iso(str(state.get("next_discovery_at") or ""))
     if next_at is not None:
-        if next_at.tzinfo is None:
-            next_at = next_at.replace(tzinfo=timezone.utc)
+        next_at = _as_utc(next_at)
         if now >= next_at:
             return True
 
     last = parse_iso(str(state.get("last_discovery") or ""))
     if last is None:
         return True
-    if last.tzinfo is None:
-        last = last.replace(tzinfo=timezone.utc)
+    last = _as_utc(last)
+
+    # After a match completes, rediscover once to pick the next LIVE / idle slate.
+    if str(previous.get("status") or "") == "COMPLETED":
+        updated = parse_iso(str(previous.get("updated") or ""))
+        if updated is not None and last < _as_utc(updated):
+            return True
+
     age = (now - last).total_seconds()
-    if age >= DISCOVERY_MIN_INTERVAL_SEC:
-        return True
-    # Multi-LIVE: spend a shared currentMatches scan so flip isn't hours stale.
     live_count = int(state.get("allowlisted_live_count") or 0)
-    if live_count >= 2 and age >= MULTI_LIVE_DISCOVERY_SEC:
+    flip_has = bool(state.get("flip_has_live"))
+    # Multi-LIVE shared scan only while flip still has LIVE.
+    if live_count >= 2 and flip_has and age >= MULTI_LIVE_DISCOVERY_SEC:
         return True
+
+    # Fallback when next_discovery_at was never set (legacy state).
+    if next_at is None:
+        if live_count == 0 and age >= IDLE_DISCOVERY_INTERVAL_SEC:
+            return True
+        if flip_has and age >= DISCOVERY_MIN_INTERVAL_SEC:
+            return True
     return False
 
 
@@ -402,15 +510,41 @@ def minutes_until_active_end(now: datetime | None = None) -> float:
     return max(0.0, (end - local).total_seconds() / 60.0)
 
 
-def count_allowlisted_live(matches: list[dict], cfg: dict) -> int:
-    n = 0
-    for match in matches:
-        if match_phase(match) != "LIVE":
-            continue
-        rank, _ = classify_rank(match, cfg)
-        if rank < 999:
-            n += 1
-    return n
+def is_stumps_status(status: str) -> bool:
+    """True when status text is end-of-day stumps (not lunch/tea)."""
+    return bool(re.search(r"\bstumps?\b", status or "", flags=re.I))
+
+
+def match_window_mode(state: dict, previous: dict) -> str:
+    """Classify slate into idle / warm-up / live / break / stumps for skip gating."""
+    status = str(previous.get("status") or "")
+    fmt = str(previous.get("format") or "").upper()
+    summary = str(previous.get("summary") or "")
+    live_count = int(state.get("allowlisted_live_count") or 0)
+
+    if status == "LIVE":
+        if fmt == "TEST" and is_stumps_status(summary):
+            return "stumps"
+        if fmt == "TEST" and is_live_break_status(summary):
+            return "break"
+        if pref_eligible_for_fast_refresh(previous):
+            return "live_test" if fmt == "TEST" else "live_fast"
+        return "live_normal"
+
+    if live_count > 0:
+        # State knows LIVE exist but front pin isn't LIVE — discovery should repick.
+        return "discover_pending"
+
+    now = datetime.now(timezone.utc)
+    next_start = parse_iso(str(state.get("next_preferred_start_at") or ""))
+    if next_start is not None:
+        next_start = _as_utc(next_start)
+        warmup_at = next_start - timedelta(seconds=WARMUP_BEFORE_START_SEC)
+        end_warmup = next_start + timedelta(seconds=UPCOMING_DISCOVERY_BUFFER_SEC)
+        if warmup_at <= now < end_warmup:
+            return "warmup"
+
+    return "idle"
 
 
 def pref_eligible_for_fast_refresh(previous: dict) -> bool:
@@ -428,11 +562,17 @@ def pref_eligible_for_fast_refresh(previous: dict) -> bool:
 
 def estimate_discovery_hit_buffer(state: dict, active_left_min: float) -> int:
     """Reserve hits for upcoming discoveries so refresh cadence can't starve them."""
-    # Baseline 3h discoveries for the rest of the active window.
-    n = max(1, int(active_left_min / 180.0) + 1)
-    if int(state.get("allowlisted_live_count") or 0) >= 2:
-        n += max(0, int(active_left_min / 45.0))
-    # Session / upcoming wakes already fold into next_discovery_at; keep a small cushion.
+    live_count = int(state.get("allowlisted_live_count") or 0)
+    flip_has = bool(state.get("flip_has_live"))
+    if live_count == 0:
+        n = max(1, int(active_left_min / 360.0) + 1)  # ~6h idle probes
+    elif live_count >= 2 and flip_has:
+        n = max(1, int(active_left_min / 45.0) + 1)
+    elif flip_has:
+        n = max(1, int(active_left_min / 180.0) + 1)
+    else:
+        # Front-only LIVE — rare discovery (upcoming / session wakes).
+        n = max(1, int(active_left_min / 360.0) + 1)
     n += 1
     return min(30, n * DISCOVERY_PAGE_ESTIMATE)
 
@@ -472,11 +612,7 @@ def compute_refresh_interval_sec(
             return stretch_interval()
         return NORMAL_REFRESH_SEC, "normal"
 
-    # Priority LIVE
-    on_break = is_live_break_status(str(previous.get("summary") or ""))
-    if fmt == "TEST" and on_break:
-        return NORMAL_REFRESH_SEC, "test_break"
-
+    # Priority LIVE — breaks/stumps are gated in should_skip_api_tick (no match_info).
     if fmt == "TEST":
         if refresh_budget >= active_left_min / 15.0:
             return TEST_SESSION_REFRESH_SEC, "test_session"
@@ -484,34 +620,48 @@ def compute_refresh_interval_sec(
             return TEST_SESSION_SLOW_SEC, "test_session_slow"
         return stretch_interval()
 
-    # Limited overs (and other priority non-Test): aim 10m when affordable.
-    if refresh_budget >= (active_left_min / 10.0) + 2:
-        return FAST_LIMITED_SEC, "fast_limited"
-    if refresh_budget >= ticks_needed_15:
-        return NORMAL_REFRESH_SEC, "normal_priority"
-    return stretch_interval()
+    # Limited overs: as fast as remaining budget allows (floor 5m).
+    if refresh_budget <= 0:
+        return stretch_interval()
+    raw = int((active_left_min * 60.0) / max(1, refresh_budget))
+    interval = max(MIN_FAST_REFRESH_SEC, raw)
+    if interval > NORMAL_REFRESH_SEC:
+        return stretch_interval()
+    if interval <= MIN_FAST_REFRESH_SEC:
+        return MIN_FAST_REFRESH_SEC, "fast_budget_max"
+    return interval, "fast_budget"
 
 
 def should_skip_api_tick(
     state: dict, previous: dict, info: dict, *, force: bool
 ) -> tuple[bool, int, str]:
     """Whether this Actions wake should make zero CricketData calls."""
+    mode = match_window_mode(state, previous)
+    state["match_window_mode"] = mode
     interval, reason = compute_refresh_interval_sec(state, previous, info)
+    if mode in {"idle", "stumps", "break", "warmup"}:
+        # No match_info while idle / on Test break; discovery wakes still fire.
+        reason = mode
     state["refresh_interval_sec"] = interval
     state["refresh_interval_reason"] = reason
     if force:
         return False, interval, reason
-    # Discovery due → never skip (shared multi-match / schedule wakes).
+    # Discovery due → never skip (warm-up / multi-match / schedule wakes).
     if needs_discovery(state, previous):
         return False, interval, "discovery_due"
+
+    if mode == "discover_pending":
+        return False, interval, "discover_pending"
+
+    if mode in {"idle", "stumps", "break", "warmup"}:
+        return True, interval, mode
 
     last_hit = parse_iso(
         str(state.get("last_api_hit_at") or previous.get("updated") or "")
     )
     if last_hit is None:
         return False, interval, reason
-    if last_hit.tzinfo is None:
-        last_hit = last_hit.replace(tzinfo=timezone.utc)
+    last_hit = _as_utc(last_hit)
     age = (datetime.now(timezone.utc) - last_hit).total_seconds()
     if age >= interval:
         return False, interval, reason
@@ -1659,10 +1809,12 @@ def main() -> int:
             if chosen:
                 state["pinned_match_id"] = str(chosen.get("id") or "")
             did_discovery = True
-            state["allowlisted_live_count"] = count_allowlisted_live(matches, cfg)
+            update_slate_schedule_state(state, matches, cfg)
             print(
                 f"Discovery scanned {len(matches)} matches "
-                f"(allowlisted LIVE={state['allowlisted_live_count']})"
+                f"(allowlisted LIVE={state['allowlisted_live_count']}, "
+                f"flip_has_live={state.get('flip_has_live')}, "
+                f"window={match_window_mode(state, previous)})"
             )
         else:
             pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
@@ -1674,7 +1826,7 @@ def main() -> int:
                 if chosen:
                     state["pinned_match_id"] = str(chosen.get("id") or "")
                 did_discovery = True
-                state["allowlisted_live_count"] = count_allowlisted_live(matches, cfg)
+                update_slate_schedule_state(state, matches, cfg)
             elif not can_afford(info, INFO_HIT_COST, reserve=discover_reserve):
                 # Never keep serving an excluded completed-front match.
                 if bad_completed_front:
@@ -1708,7 +1860,7 @@ def main() -> int:
                     if chosen:
                         state["pinned_match_id"] = str(chosen.get("id") or "")
                     did_discovery = True
-                    state["allowlisted_live_count"] = count_allowlisted_live(matches, cfg)
+                    update_slate_schedule_state(state, matches, cfg)
                 else:
                     chosen = data
                     phase = match_phase(chosen)
@@ -1724,11 +1876,9 @@ def main() -> int:
                             if chosen:
                                 state["pinned_match_id"] = str(chosen.get("id") or "")
                             did_discovery = True
-                            state["allowlisted_live_count"] = count_allowlisted_live(
-                                matches, cfg
-                            )
+                            update_slate_schedule_state(state, matches, cfg)
                         else:
-                            # Keep pin so the next ticks use cheap match_info, not rediscovery.
+                            # Keep pin; next tick rediscovers once (needs_discovery), then idle.
                             pref_id = cid
                             state["pinned_match_id"] = pinned
                     else:
@@ -1742,11 +1892,11 @@ def main() -> int:
         state["last_api_hit_at"] = utc_now()
 
         if did_discovery and matches:
-            state["allowlisted_live_count"] = count_allowlisted_live(matches, cfg)
             schedule_next_discovery(state, matches, cfg)
             print(
                 f"Next discovery at {state.get('next_discovery_at')} "
                 f"({state.get('next_discovery_reason')}); "
+                f"mode={state.get('match_window_mode')} "
                 f"refresh every {interval}s ({interval_reason})"
             )
     except (

@@ -12,10 +12,11 @@ CricketData (Lifetime Free, 100 hits/day)
 **API quiet window:** no CricketData calls from **after 00:30 until 07:30 IST**. Manual **Actions → Run workflow** with **force** refreshes anyway.
 
 **Hit budget (typical):**
-- **Actions** wake ~every **5m**; the script **skips** most wakes (0 hits) until the adaptive refresh interval elapses.
-- **LIVE** pin refresh (`match_info`, 1 hit): usually **~15m**; priority limited-overs (India men / MI / India Women / IPL / MI-WPL / AUS·ENG·SA·NZ·WI / intl women) can go **~10m** when budget allows; Tests in-session stay **~15–20m** (not on lunch/tea/stumps).
+- **Actions** wake ~every **5m**; the script **skips** most wakes (0 hits) until a wake or refresh is due.
+- **Idle** when nothing allowlisted is LIVE: no `match_info`; discovery only on warm-up (**T−10m**), upcoming **start+2m**, Test session resumes, or a **6h** safety probe.
+- **LIVE** pin refresh (`match_info`, 1 hit): priority limited-overs go **as fast as remaining budget allows** (floor **~5m**); others **~15m**; Tests in-session **~15–20m**. **Lunch / tea / stumps**: no `match_info` until the next scheduled session wake (stumps = end-of-day until next day’s session).
 - Cadence **slows automatically** if remaining hits can’t cover the rest of the active window (hard reserve 5 → never exceed 100).
-- **Discovery** (list pages): ~every **3h**, upcoming **start+2m**, Test session resumes, and when **≥2 allowlisted LIVE** about every **45m** (one scan refreshes front + flip together).
+- **Discovery** (list pages): warm-up / start+2m / Test sessions; **45m** shared scan only while **flip still has LIVE**; **3h** only if flip has LIVE with a single front; otherwise idle **6h** probe. Flip all-completed → no multi-LIVE / 3h churn.
 - Flip “others” update on discovery (and that multi-LIVE shared scan); plain `match_info` refreshes **front only**.
 
 ## Preference order
