@@ -453,11 +453,30 @@ def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None
     state["next_discovery_reason"] = reason
 
 
+def needs_ist_morning_discovery(state: dict, now: datetime | None = None) -> bool:
+    """True once per IST calendar day until the first discovery after 07:30 IST.
+
+    Quiet window blocks API before 07:30 IST, so the first active-window tick
+    runs a mandatory currentMatches scan. That refreshes flip scores and arms
+    Test session-resume wakes for the rest of the day.
+    """
+    now_ist = _as_utc(now or datetime.now(timezone.utc)).astimezone(IST)
+    # Only meaningful once the active window has opened (mirrors main() gate).
+    if not in_active_ist_window(now_ist):
+        return False
+    last = parse_iso(str(state.get("last_discovery") or ""))
+    if last is None:
+        return True
+    last_ist = _as_utc(last).astimezone(IST)
+    return last_ist.date() < now_ist.date()
+
+
 def needs_discovery(state: dict, previous: dict) -> bool:
     """Full currentMatches scan when due; otherwise cheap match_info on the pin.
 
-    Due when: no pin, scheduled next_discovery_at reached, COMPLETED pin not yet
-    rediscovered, or ≥2 allowlisted LIVE with flip LIVE and scan older than 45m.
+    Due when: no discovery yet today IST (mandatory ~07:30), no pin, scheduled
+    next_discovery_at reached, COMPLETED pin not yet rediscovered, or ≥2
+    allowlisted LIVE with flip LIVE and scan older than 45m.
     Wakes include warm-up T−10m, preferred upcoming start+2m, and Test sessions.
     """
     pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
@@ -465,6 +484,9 @@ def needs_discovery(state: dict, previous: dict) -> bool:
         return True
 
     now = datetime.now(timezone.utc)
+    if needs_ist_morning_discovery(state, now):
+        return True
+
     next_at = parse_iso(str(state.get("next_discovery_at") or ""))
     if next_at is not None:
         next_at = _as_utc(next_at)
@@ -1805,10 +1827,13 @@ def main() -> int:
 
     try:
         did_discovery = False
+        morning_discovery = needs_ist_morning_discovery(state)
         if needs_discovery(state, previous) and can_afford(
             info, LIST_PAGE_HIT_COST, reserve=discover_reserve
         ):
             mode = "discovery"
+            if morning_discovery:
+                print("Mandatory IST morning discovery (first scan today after 07:30 IST)")
             matches, info = fetch_all_matches(api_key, reserve=discover_reserve)
             chosen, pref_id = pick_match(matches, cfg)
             state["last_discovery"] = utc_now()
