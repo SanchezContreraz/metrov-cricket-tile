@@ -46,12 +46,20 @@ TEST_MATCH_MAX_DAYS = 5  # reuse Day-1 clock for Days 2–5
 # +3 ≈ Day 4 calendar date from Day-1 start (5-day Tests that go the distance need preference ties).
 INTL_TEST_FLIP_RECENCY_DAYS = 3
 
-# Adaptive refresh (match_info) cadence — burn budget while LIVE, idle otherwise.
+# Adaptive refresh (match_info) cadence — burn budget across remaining LIVE hours.
 NORMAL_REFRESH_SEC = 15 * 60
 MIN_FAST_REFRESH_SEC = 5 * 60  # floor when budget allows "as fast as possible"
-TEST_SESSION_REFRESH_SEC = 15 * 60  # Tests in-session: mild
-TEST_SESSION_SLOW_SEC = 20 * 60
+FAST_SHORT_BLOCK_MAX_SEC = 8 * 60  # ceiling in a short remaining LIVE block (e.g. one T20)
+TEST_SESSION_REFRESH_SEC = 15 * 60  # Tests in-session floor
+TEST_SESSION_SLOW_SEC = 20 * 60  # Tests in-session ceiling when budget healthy
 MAX_STRETCH_REFRESH_SEC = 30 * 60
+# Expected LIVE wall-clock for limited overs (from start); Tests use session remainder.
+EXPECTED_T20_LIVE_MIN = 210  # ~3.5h
+EXPECTED_ODI_LIVE_MIN = 480  # ~8h
+EXPECTED_DEFAULT_LOI_MIN = 240
+TEST_OPEN_SESSION_LIVE_MIN = 120  # cap for an open Test session block
+LIVE_OVERRUN_EXTENSION_MIN = 45  # still LIVE past estimate → keep a short tail
+SHORT_LIVE_BLOCK_MAX_MIN = 4 * 60  # ≤4h remaining → allow 5–8m band
 # While ≥2 allowlisted LIVE and flip still has LIVE, shared scan ~45m.
 MULTI_LIVE_DISCOVERY_SEC = 45 * 60
 DISCOVERY_PAGE_ESTIMATE = 3  # hits reserved per expected discovery
@@ -382,7 +390,7 @@ def count_flip_allowlisted_live(
 def update_slate_schedule_state(
     state: dict, matches: list[dict], cfg: dict
 ) -> None:
-    """Persist live counts, flip-LIVE flag, and next preferred upcoming start."""
+    """Persist live counts, flip-LIVE flag, live-minutes estimate, and next start."""
     primary = str(state.get("pinned_match_id") or "")
     state["allowlisted_live_count"] = count_allowlisted_live(matches, cfg)
     flip_n = count_flip_allowlisted_live(matches, cfg, primary)
@@ -397,6 +405,206 @@ def update_slate_schedule_state(
         )
     else:
         state["next_preferred_start_at"] = ""
+    update_live_minutes_state(state, matches, cfg)
+
+
+def expected_limited_overs_minutes(fmt: str) -> int:
+    f = (fmt or "").upper().replace(" ", "")
+    if f in {"T20", "T20I", "IT20"}:
+        return EXPECTED_T20_LIVE_MIN
+    if f in {"ODI", "LISTA"}:
+        return EXPECTED_ODI_LIVE_MIN
+    return EXPECTED_DEFAULT_LOI_MIN
+
+
+def _merge_time_intervals(
+    intervals: list[tuple[datetime, datetime]],
+) -> list[tuple[datetime, datetime]]:
+    if not intervals:
+        return []
+    ordered = sorted((_as_utc(s), _as_utc(e)) for s, e in intervals if e > s)
+    if not ordered:
+        return []
+    merged: list[tuple[datetime, datetime]] = [ordered[0]]
+    for start, end in ordered[1:]:
+        prev_s, prev_e = merged[-1]
+        if start <= prev_e:
+            merged[-1] = (prev_s, max(prev_e, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _intervals_minutes_from(
+    intervals: list[tuple[datetime, datetime]], now: datetime
+) -> float:
+    now = _as_utc(now)
+    total = 0.0
+    for start, end in _merge_time_intervals(intervals):
+        a = max(start, now)
+        if end > a:
+            total += (end - a).total_seconds() / 60.0
+    return total
+
+
+def _test_open_session_end(
+    match: dict, cfg: dict, now: datetime
+) -> datetime | None:
+    """Estimated end of the current open Test session (next lunch/tea/stumps wake)."""
+    now = _as_utc(now)
+    status = str(match.get("status") or "")
+    if is_stumps_status(status) or is_live_break_status(status):
+        return None
+    # Prefer the next scheduled session wake for this slate; fall back to +2h.
+    wake = soonest_test_session_wake([match], cfg, now)
+    if wake is not None and _as_utc(wake) > now:
+        end = _as_utc(wake)
+        cap = now + timedelta(minutes=TEST_OPEN_SESSION_LIVE_MIN)
+        return min(end, cap)
+    return now + timedelta(minutes=TEST_OPEN_SESSION_LIVE_MIN)
+
+
+def estimate_match_live_interval(
+    match: dict, cfg: dict, now: datetime | None = None
+) -> tuple[datetime, datetime] | None:
+    """Remaining LIVE wall-clock interval for an allowlisted match (UTC)."""
+    now = _as_utc(now or datetime.now(timezone.utc))
+    rank, _ = classify_rank(match, cfg)
+    if rank >= 999:
+        return None
+    phase = match_phase(match)
+    fmt = infer_match_format(match)
+    start = match_start_dt(match)
+    start_utc = _as_utc(start) if start is not None else None
+
+    if phase == "COMPLETED":
+        return None
+
+    if fmt == "TEST":
+        if phase != "LIVE":
+            # Upcoming Test: only today's first session block after start (not full 5 days).
+            if phase != "UPCOMING" or start_utc is None or start_utc > now + timedelta(days=1):
+                return None
+            if start_utc.astimezone(IST).date() > now.astimezone(IST).date():
+                return None
+            sess_end = start_utc + timedelta(minutes=TEST_OPEN_SESSION_LIVE_MIN)
+            if sess_end <= now:
+                return None
+            return max(start_utc, now), sess_end
+        end = _test_open_session_end(match, cfg, now)
+        if end is None or end <= now:
+            return None
+        return now, end
+
+    # Limited overs / other.
+    dur = expected_limited_overs_minutes(fmt)
+    if phase == "LIVE":
+        if start_utc is not None:
+            end = start_utc + timedelta(minutes=dur)
+        else:
+            end = now + timedelta(minutes=dur)
+        if end <= now:
+            # Still LIVE past heuristic end — keep a short overrun tail.
+            end = now + timedelta(minutes=LIVE_OVERRUN_EXTENSION_MIN)
+        return now, end
+
+    if phase == "UPCOMING":
+        if start_utc is None:
+            return None
+        # Only count starts that fall in today's IST active window (or already due).
+        start_ist_date = start_utc.astimezone(IST).date()
+        today_ist = now.astimezone(IST).date()
+        if start_ist_date > today_ist:
+            return None
+        end = start_utc + timedelta(minutes=dur)
+        if end <= now:
+            return None
+        return max(start_utc, now), end
+
+    return None
+
+
+def update_live_minutes_state(
+    state: dict, matches: list[dict], cfg: dict, now: datetime | None = None
+) -> None:
+    """Recompute union of remaining LIVE minutes for today; stamp as_of now."""
+    now = _as_utc(now or datetime.now(timezone.utc))
+    intervals: list[tuple[datetime, datetime]] = []
+    for match in matches:
+        iv = estimate_match_live_interval(match, cfg, now)
+        if iv is not None:
+            intervals.append(iv)
+    merged = _merge_time_intervals(intervals)
+    live_min = _intervals_minutes_from(merged, now)
+    state["live_minutes_remaining"] = int(round(live_min))
+    state["live_minutes_as_of"] = (
+        now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    )
+    if merged:
+        end = max(e for _, e in merged)
+        state["live_window_end_at"] = (
+            end.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        )
+    else:
+        state["live_window_end_at"] = ""
+
+
+def effective_live_minutes_remaining(
+    state: dict, now: datetime | None = None
+) -> float:
+    """Decay stamped live_minutes_remaining by elapsed time since as_of/discovery."""
+    now = _as_utc(now or datetime.now(timezone.utc))
+    base = float(state.get("live_minutes_remaining") or 0)
+    stamped = parse_iso(
+        str(state.get("live_minutes_as_of") or state.get("last_discovery") or "")
+    )
+    if stamped is None:
+        return base
+    elapsed = max(0.0, (now - _as_utc(stamped)).total_seconds() / 60.0)
+    return max(0.0, base - elapsed)
+
+
+def nudge_live_minutes_for_pin(
+    state: dict, match: dict, cfg: dict, now: datetime | None = None
+) -> None:
+    """After match_info: extend/clear LIVE minutes for the pin without full discovery."""
+    now = _as_utc(now or datetime.now(timezone.utc))
+    phase = match_phase(match)
+    cur = effective_live_minutes_remaining(state, now)
+    if phase == "COMPLETED":
+        # Pin finished — don't invent slate minutes; morning/next discovery will rebuild.
+        if cur > 0:
+            state["live_minutes_remaining"] = 0
+            state["live_minutes_as_of"] = (
+                now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+            )
+            state["live_window_end_at"] = ""
+        return
+    if phase != "LIVE":
+        return
+    iv = estimate_match_live_interval(match, cfg, now)
+    if iv is None:
+        # Break/stumps → no in-session minutes for pin refresh.
+        status = str(match.get("status") or "")
+        if is_stumps_status(status) or is_live_break_status(status):
+            state["live_minutes_remaining"] = 0
+            state["live_minutes_as_of"] = (
+                now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+            )
+        return
+    pin_min = _intervals_minutes_from([iv], now)
+    # Keep the larger of decayed slate estimate vs this pin's remaining session/LOI.
+    new_min = max(cur, pin_min)
+    state["live_minutes_remaining"] = int(round(new_min))
+    state["live_minutes_as_of"] = (
+        now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    )
+    end = iv[1]
+    prev_end = parse_iso(str(state.get("live_window_end_at") or ""))
+    if prev_end is None or end > _as_utc(prev_end):
+        state["live_window_end_at"] = (
+            end.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        )
 
 
 def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None:
@@ -608,7 +816,14 @@ def estimate_discovery_hit_buffer(state: dict, active_left_min: float) -> int:
 def compute_refresh_interval_sec(
     state: dict, previous: dict, info: dict
 ) -> tuple[int, str]:
-    """Choose match_info cadence from budget + match type. Returns (seconds, reason)."""
+    """Choose match_info cadence from remaining LIVE hours + hit budget.
+
+    interval ≈ live_minutes_remaining / usable_hits, clamped:
+      - short LIVE block (≤4h) priority LOI → 5–8m when budget allows
+      - Tests → 15–20m
+      - otherwise → 5–20m (priority) or ~15–20m (non-priority)
+    Stretches toward 30m if hits are scarce. No LIVE minutes → idle cadence.
+    """
     try:
         hits_today = int(info.get("hitsToday") or 0)
     except (TypeError, ValueError):
@@ -622,42 +837,64 @@ def compute_refresh_interval_sec(
     if active_left_min <= 0:
         return NORMAL_REFRESH_SEC, "quiet_or_ended"
 
-    discovery_buffer = estimate_discovery_hit_buffer(state, active_left_min)
-    refresh_budget = max(0, hits_left - discovery_buffer)
+    live_min = effective_live_minutes_remaining(state)
     status = str(previous.get("status") or "")
     fmt = str(previous.get("format") or "").upper()
     priority = status == "LIVE" and pref_eligible_for_fast_refresh(previous)
+    # Pin still LIVE but estimate decayed to 0 (overrun / stale stamp) → short tail.
+    if live_min <= 0 and status == "LIVE" and fmt != "TEST":
+        live_min = float(LIVE_OVERRUN_EXTENSION_MIN)
+    elif live_min <= 0 and status == "LIVE" and fmt == "TEST":
+        summary = str(previous.get("summary") or "")
+        if not is_stumps_status(summary) and not is_live_break_status(summary):
+            live_min = float(TEST_OPEN_SESSION_LIVE_MIN)
+
+    discovery_buffer = estimate_discovery_hit_buffer(
+        state, live_min if live_min > 0 else active_left_min
+    )
+    refresh_budget = max(0, hits_left - discovery_buffer)
 
     def stretch_interval() -> tuple[int, str]:
         if refresh_budget <= 0:
             return MAX_STRETCH_REFRESH_SEC, "budget_exhausted"
-        raw = int((active_left_min * 60.0) / max(1, refresh_budget))
+        span = live_min if live_min > 0 else active_left_min
+        raw = int((span * 60.0) / max(1, refresh_budget))
         return min(max(raw, NORMAL_REFRESH_SEC), MAX_STRETCH_REFRESH_SEC), "budget_stretch"
 
-    ticks_needed_15 = max(1.0, active_left_min / 15.0)
-    if not priority:
-        if refresh_budget < ticks_needed_15:
-            return stretch_interval()
-        return NORMAL_REFRESH_SEC, "normal"
+    if live_min <= 0:
+        return NORMAL_REFRESH_SEC, "no_live_minutes"
 
-    # Priority LIVE — breaks/stumps are gated in should_skip_api_tick (no match_info).
-    if fmt == "TEST":
-        if refresh_budget >= active_left_min / 15.0:
-            return TEST_SESSION_REFRESH_SEC, "test_session"
-        if refresh_budget >= active_left_min / 20.0:
-            return TEST_SESSION_SLOW_SEC, "test_session_slow"
-        return stretch_interval()
-
-    # Limited overs: as fast as remaining budget allows (floor 5m).
     if refresh_budget <= 0:
         return stretch_interval()
-    raw = int((active_left_min * 60.0) / max(1, refresh_budget))
-    interval = max(MIN_FAST_REFRESH_SEC, raw)
-    if interval > NORMAL_REFRESH_SEC:
+
+    raw = int((live_min * 60.0) / max(1, refresh_budget))
+    short_block = live_min <= SHORT_LIVE_BLOCK_MAX_MIN
+
+    if not priority:
+        lo, hi = NORMAL_REFRESH_SEC, TEST_SESSION_SLOW_SEC
+        interval = min(max(raw, lo), hi)
+        if refresh_budget < max(1.0, live_min / 15.0):
+            return stretch_interval()
+        return interval, "live_hours_normal"
+
+    if fmt == "TEST":
+        lo, hi = TEST_SESSION_REFRESH_SEC, TEST_SESSION_SLOW_SEC
+        interval = min(max(raw, lo), hi)
+        if refresh_budget < max(1.0, live_min / 20.0):
+            return stretch_interval()
+        return interval, "live_hours_test"
+
+    # Priority limited overs: maximize speed from remaining LIVE hours.
+    if short_block:
+        lo, hi = MIN_FAST_REFRESH_SEC, FAST_SHORT_BLOCK_MAX_SEC
+        reason = "live_hours_fast_short"
+    else:
+        lo, hi = MIN_FAST_REFRESH_SEC, TEST_SESSION_SLOW_SEC  # 5–20m
+        reason = "live_hours_fast"
+    interval = min(max(raw, lo), hi)
+    if refresh_budget < max(1.0, live_min / (hi / 60.0)):
         return stretch_interval()
-    if interval <= MIN_FAST_REFRESH_SEC:
-        return MIN_FAST_REFRESH_SEC, "fast_budget_max"
-    return interval, "fast_budget"
+    return interval, reason
 
 
 def should_skip_api_tick(
@@ -1979,12 +2216,14 @@ def main() -> int:
                             # Keep pin; next tick rediscovers once (needs_discovery), then idle.
                             pref_id = cid
                             state["pinned_match_id"] = pinned
+                            nudge_live_minutes_for_pin(state, chosen, cfg)
                     else:
                         # Keep preference label from prior discovery when refreshing LIVE.
                         if previous.get("match_id") == pinned and previous.get("preference"):
                             pref_id = str(previous.get("preference"))
                         else:
                             _, pref_id = classify_rank(chosen, cfg)
+                        nudge_live_minutes_for_pin(state, chosen, cfg)
 
         # Any successful API path counts toward adaptive cadence.
         state["last_api_hit_at"] = utc_now()
@@ -1994,6 +2233,7 @@ def main() -> int:
             print(
                 f"Next discovery at {state.get('next_discovery_at')} "
                 f"({state.get('next_discovery_reason')}); "
+                f"live_min={state.get('live_minutes_remaining')} "
                 f"mode={state.get('match_window_mode')} "
                 f"refresh every {interval}s ({interval_reason})"
             )
