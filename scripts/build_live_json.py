@@ -359,7 +359,7 @@ def count_allowlisted_live(matches: list[dict], cfg: dict) -> int:
 def count_flip_allowlisted_live(
     matches: list[dict], cfg: dict, primary_id: str
 ) -> int:
-    """Allowlisted in-play LIVE on flip (excludes front pin and stumps)."""
+    """Allowlisted in-play LIVE on flip (excludes front pin and any pause)."""
     n = 0
     for match in matches:
         mid = str(match.get("id") or "")
@@ -367,8 +367,8 @@ def count_flip_allowlisted_live(
             continue
         if match_phase(match) != "LIVE":
             continue
-        # Stumps = end of day — not "live" for flip dot / multi-LIVE cadence.
-        if is_stumps_status(str(match.get("status") or "")):
+        # Lunch/tea/stumps/etc. are not "live" for flip dot / multi-LIVE cadence.
+        if live_pause_rank(match) > 0:
             continue
         rank, _ = classify_rank(match, cfg)
         if rank < 999:
@@ -1382,8 +1382,18 @@ def is_live_break_status(status: str) -> bool:
 
 
 def live_pause_rank(match: dict) -> int:
-    """0 = ball in play (prefer for front); 1 = on a break but still LIVE."""
-    return 1 if is_live_break_status(str(match.get("status") or "")) else 0
+    """Lower = better for front within the same preference tier.
+
+    0 = ball in play
+    1 = session pause (lunch / tea / drinks / rain / innings break / …)
+    2 = stumps (end of day) — worst LIVE pause so peer in-play or lunch wins
+    """
+    status = str(match.get("status") or "")
+    if is_stumps_status(status):
+        return 2
+    if is_live_break_status(status):
+        return 1
+    return 0
 
 
 def parse_test_session_number(status: str) -> str | None:
@@ -1595,7 +1605,7 @@ def empty_payload(reason: str, api_info: dict | None = None) -> dict:
 
 
 def rank_displayable(matches: list[dict], cfg: dict) -> list[tuple[dict, str]]:
-    """LIVE: preference first; within a tier, in-play before stumps/lunch/tea; then start.
+    """LIVE: preference first; within a tier, in-play → session break → stumps; then start.
 
     If no LIVE, COMPLETED front = intl → IPL (no domestic). Upcoming/excluded skipped.
     """
@@ -1616,7 +1626,7 @@ def rank_displayable(matches: list[dict], cfg: dict) -> list[tuple[dict, str]]:
             completed.append((pref_rank, dt, match, pref_id))
 
     if live:
-        # preference, then pause_rank 0 (in play) before 1 (break), then earlier start.
+        # preference, then pause 0→1→2 (in play → session break → stumps), then earlier start.
         live.sort(key=lambda x: (x[0], x[1], x[2]))
         return [(m, pid) for _, _, _, m, pid in live]
 
@@ -1654,9 +1664,9 @@ def compact_score_line(match: dict, cfg: dict | None = None) -> str:
     phase = match_phase(match)
     t1, t2 = teams_in_batting_order(match)
     if phase == "LIVE":
-        # Stumps stays score-style but without the live dot until next session.
-        on_stumps = is_stumps_status(str(match.get("status") or ""))
-        prefix = "" if on_stumps else f"{FLIP_LIVE_PREFIX} "
+        # Dot only while ball-in-play; lunch/tea/stumps keep score style without (•).
+        on_pause = live_pause_rank(match) > 0
+        prefix = "" if on_pause else f"{FLIP_LIVE_PREFIX} "
         full = (
             f"{prefix}{_flip_team_piece(match, t1, latest_only=False)}"
             f" · {_flip_team_piece(match, t2, latest_only=False)}"
