@@ -5,7 +5,7 @@
   "next_discovery_reason": "test_session_resume",
   "refresh_interval_sec": 900,
   "refresh_interval_reason": "test_session",
-  "last_api_hit_at": "2026-12-29T12:41:15Z",
+  "last_api_hit_at": "2026-12-29T13:01:34Z",
   "match_window_mode": "live_test",
   "allowlisted_live_count": 2,
   "flip_has_live": false,
