@@ -1646,6 +1646,8 @@ def pick_match(matches: list[dict], cfg: dict) -> tuple[dict | None, str]:
 # Flip short-line budget (fits wide tile without scroll). Sample:
 # "IND VS SL . India won by 300 runs" → 33 chars.
 FLIP_SHORT_MAX = 33
+# If the full flip line is longer than this, force full team names → shortnames.
+FLIP_LINE_TEAM_SHORTEN_OVER = 31
 
 
 def _flip_team_piece(match: dict, team_name: str, *, latest_only: bool) -> str:
@@ -1656,6 +1658,29 @@ def _flip_team_piece(match: dict, team_name: str, *, latest_only: bool) -> str:
     if stack:
         return f"{short} {stack}"
     return short
+
+
+def shorten_flip_line_teams(line: str, match: dict, t1: str, t2: str) -> str:
+    """If full flip line > 31 chars, replace full team names with shortnames."""
+    s = line or ""
+    if len(s) <= FLIP_LINE_TEAM_SHORTEN_OVER:
+        return s
+    replacements: list[tuple[str, str]] = []
+    for full in (t1, t2):
+        if not full:
+            continue
+        short = short_name_for(match, full)
+        if not short or norm(short) == norm(full):
+            continue
+        replacements.append((full, short))
+        disp = display_team_name(full)
+        if disp != full and norm(disp) != norm(short):
+            replacements.append((disp, short))
+    replacements.sort(key=lambda x: len(x[0]), reverse=True)
+    out = s
+    for full, short in replacements:
+        out = re.sub(re.escape(full), short, out, flags=re.I)
+    return out
 
 
 def compact_score_line(match: dict, cfg: dict | None = None) -> str:
@@ -1671,17 +1696,18 @@ def compact_score_line(match: dict, cfg: dict | None = None) -> str:
             f"{prefix}{_flip_team_piece(match, t1, latest_only=False)}"
             f" · {_flip_team_piece(match, t2, latest_only=False)}"
         )
-        if len(full) <= FLIP_SHORT_MAX:
-            return full
-        return (
-            f"{prefix}{_flip_team_piece(match, t1, latest_only=True)}"
-            f" · {_flip_team_piece(match, t2, latest_only=True)}"
-        )
+        if len(full) > FLIP_SHORT_MAX:
+            full = (
+                f"{prefix}{_flip_team_piece(match, t1, latest_only=True)}"
+                f" · {_flip_team_piece(match, t2, latest_only=True)}"
+            )
+        return shorten_flip_line_teams(full, match, t1, t2)
     s1 = short_name_for(match, t1)
     s2 = short_name_for(match, t2)
     status = str(match.get("status") or "Done")
     status = shorten_status_line(status, match, t1, t2)
-    return f"{s1} vs {s2} · {status}"
+    line = f"{s1} vs {s2} · {status}"
+    return shorten_flip_line_teams(line, match, t1, t2)
 
 
 def _fit_other1_single(line: str) -> str:
