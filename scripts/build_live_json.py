@@ -42,6 +42,9 @@ WARMUP_BEFORE_START_SEC = 10 * 60  # peek 10m before preferred upcoming start
 TEST_SESSION2_RESUME_SEC = (2 * 60 + 40) * 60 + UPCOMING_DISCOVERY_BUFFER_SEC  # +2h40m +2m
 TEST_SESSION3_RESUME_SEC = (5 * 60) * 60 + UPCOMING_DISCOVERY_BUFFER_SEC  # +5h +2m
 TEST_MATCH_MAX_DAYS = 5  # reuse Day-1 clock for Days 2–5
+# Completed flip recency: intl Tests use start+N so multi-day finishes aren't buried by same-day LOIs.
+# +3 ≈ Day 4 calendar date from Day-1 start (5-day Tests that go the distance need preference ties).
+INTL_TEST_FLIP_RECENCY_DAYS = 3
 
 # Adaptive refresh (match_info) cadence — burn budget while LIVE, idle otherwise.
 NORMAL_REFRESH_SEC = 15 * 60
@@ -1753,8 +1756,36 @@ def pack_flip_others(entries: list[tuple[str, str]]) -> tuple[str, str]:
     return other1, other2
 
 
+def is_international_test(match: dict, cfg: dict) -> bool:
+    """True for international Tests only (excludes Ranji / domestic / franchise)."""
+    if infer_match_format(match) != "TEST":
+        return False
+    blob = team_blob(match) + " " + series_blob(match)
+    if is_ipl(blob, cfg) or is_wpl(blob, cfg) or is_indian_domestic(blob, cfg):
+        return False
+    if not looks_international(blob, match):
+        return False
+    return has_any_nation(blob, allowed_nations(cfg))
+
+
+def flip_completed_recency_key(match: dict, cfg: dict) -> str:
+    """Completed-flip sort key: intl Tests use start+3d; others use raw start time."""
+    raw = str(match.get("dateTimeGMT") or match.get("date") or "")
+    if not is_international_test(match, cfg):
+        return raw
+    start = match_start_dt(match)
+    if start is None:
+        return raw
+    adjusted = _as_utc(start) + timedelta(days=INTL_TEST_FLIP_RECENCY_DAYS)
+    # Same shape as API dateTimeGMT so string sort stays comparable.
+    return adjusted.strftime("%Y-%m-%dT%H:%M:%S")
+
+
 def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict) -> list[str]:
     """Other LIVE by preference; other COMPLETED by recency first, then preference.
+
+    International Tests use start+3d as completed recency so multi-day finishes
+    are not buried under same-day limited-overs results.
 
     Returns [other1, other2] for the two flip <data> fetches. other1 may hold
     up to three short lines joined by newline; other2 is a single line.
@@ -1773,11 +1804,11 @@ def pick_other_matches(matches: list[dict], primary_id: str, cfg: dict) -> list[
         if phase == "LIVE":
             live.append((pref_rank, live_pause_rank(match), dt, match))
         elif phase == "COMPLETED":
-            completed.append((pref_rank, dt, match))
+            completed.append((pref_rank, flip_completed_recency_key(match, cfg), match))
 
     # LIVE others: preference, then in-play before break, then earlier start.
     live.sort(key=lambda x: (x[0], x[1], x[2]))
-    # COMPLETED others: newest first, then better preference as tie-break.
+    # COMPLETED others: newest first (intl Test key = start+3d), then preference.
     completed.sort(key=lambda x: (x[1], -x[0]), reverse=True)
 
     candidates: list[tuple[str, str]] = []
