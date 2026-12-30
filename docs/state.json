@@ -1,16 +1,16 @@
 {
   "pinned_match_id": "4ac4194e-ebeb-415b-b740-56163a0f6f21",
-  "last_discovery": "2026-12-30T17:40:59Z",
-  "next_discovery_at": "2026-12-30T23:40:59Z",
+  "last_discovery": "2026-12-30T18:31:27Z",
+  "next_discovery_at": "2026-12-31T00:31:27Z",
   "next_discovery_reason": "idle_probe_6h",
   "refresh_interval_sec": 300,
   "refresh_interval_reason": "live_hours_fast_short",
-  "last_api_hit_at": "2026-12-30T18:25:42Z",
+  "last_api_hit_at": "2026-12-30T18:31:27Z",
   "match_window_mode": "live_fast",
   "allowlisted_live_count": 2,
   "flip_has_live": false,
   "next_preferred_start_at": "",
-  "live_minutes_remaining": 64,
-  "live_minutes_as_of": "2026-12-30T18:25:42Z",
+  "live_minutes_remaining": 59,
+  "live_minutes_as_of": "2026-12-30T18:31:27Z",
   "live_window_end_at": "2026-12-30T19:30:00Z"
 }
