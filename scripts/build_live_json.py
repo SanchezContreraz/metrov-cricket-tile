@@ -62,6 +62,11 @@ LIVE_OVERRUN_EXTENSION_MIN = 45  # still LIVE past estimate → keep a short tai
 SHORT_LIVE_BLOCK_MAX_MIN = 4 * 60  # ≤4h remaining → allow 5–8m band
 # While ≥2 allowlisted LIVE and flip still has LIVE, shared scan ~45m.
 MULTI_LIVE_DISCOVERY_SEC = 45 * 60
+# Front-only preferred LIVE (flip completed / no in-play flip): still probe so
+# later allowlisted matches aren't missed until idle_probe_6h.
+FRONT_ONLY_LIVE_DISCOVERY_SEC = 60 * 60
+# Lunch/tea/stumps: don't sleep solely on ICC session clock (scores can change).
+BREAK_STUMPS_PROBE_SEC = 45 * 60
 DISCOVERY_PAGE_ESTIMATE = 3  # hits reserved per expected discovery
 
 # Skip CricketData calls overnight IST to save the 100 hits/day budget.
@@ -367,6 +372,19 @@ def count_allowlisted_live(matches: list[dict], cfg: dict) -> int:
     return n
 
 
+def any_allowlisted_live_on_pause(matches: list[dict], cfg: dict) -> bool:
+    """True when any allowlisted LIVE is on lunch/tea/stumps/rain/etc."""
+    for match in matches:
+        if match_phase(match) != "LIVE":
+            continue
+        if live_pause_rank(match) == 0:
+            continue
+        rank, _ = classify_rank(match, cfg)
+        if rank < 999:
+            return True
+    return False
+
+
 def count_flip_allowlisted_live(
     matches: list[dict], cfg: dict, primary_id: str
 ) -> int:
@@ -607,6 +625,32 @@ def nudge_live_minutes_for_pin(
         )
 
 
+def maybe_advance_break_probe(
+    state: dict, match: dict, now: datetime | None = None
+) -> None:
+    """If match_info sees lunch/tea/stumps, don't wait solely for session-resume.
+
+    Pulls next_discovery_at forward to now+45m when the scheduled wake is later
+    (covers the case where last discovery was still in-play).
+    """
+    if match_phase(match) != "LIVE":
+        return
+    if live_pause_rank(match) == 0:
+        return
+    now = _as_utc(now or datetime.now(timezone.utc))
+    probe_at = now + timedelta(seconds=BREAK_STUMPS_PROBE_SEC)
+    next_at = parse_iso(str(state.get("next_discovery_at") or ""))
+    if next_at is not None and _as_utc(next_at) <= probe_at:
+        return
+    state["next_discovery_at"] = (
+        probe_at.astimezone(timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+    state["next_discovery_reason"] = "break_stumps_probe_45m"
+
+
 def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None:
     """Set next_discovery_at from warm-up, start+2m, Test sessions, idle/multi probes."""
     now = datetime.now(timezone.utc)
@@ -650,7 +694,24 @@ def schedule_next_discovery(state: dict, matches: list[dict], cfg: dict) -> None
         candidates.append(
             (last + timedelta(seconds=DISCOVERY_MIN_INTERVAL_SEC), "interval_3h")
         )
-    # else: front-only LIVE, flip completed — rely on upcoming/session wakes only.
+    elif live_count >= 1:
+        # Preferred LIVE only on front (flip completed / paused-only) — keep scanning
+        # so a later allowlisted LIVE (e.g. India Women) isn't missed for hours.
+        candidates.append(
+            (
+                last + timedelta(seconds=FRONT_ONLY_LIVE_DISCOVERY_SEC),
+                "front_only_live_60m",
+            )
+        )
+
+    # Lunch/tea/stumps: probe sooner than ICC session-resume alone (draw/score drift).
+    if any_allowlisted_live_on_pause(matches, cfg):
+        candidates.append(
+            (
+                last + timedelta(seconds=BREAK_STUMPS_PROBE_SEC),
+                "break_stumps_probe_45m",
+            )
+        )
 
     if not candidates:
         candidates.append(
@@ -688,7 +749,8 @@ def needs_discovery(state: dict, previous: dict) -> bool:
     Due when: no discovery yet today IST (mandatory ~07:30), no pin, scheduled
     next_discovery_at reached, COMPLETED pin not yet rediscovered, or ≥2
     allowlisted LIVE with flip LIVE and scan older than 45m.
-    Wakes include warm-up T−10m, preferred upcoming start+2m, and Test sessions.
+    Wakes include warm-up T−10m, preferred upcoming start+2m, Test sessions,
+    front-only LIVE ~60m, and break/stumps probes ~45m.
     """
     pinned = str(state.get("pinned_match_id") or previous.get("match_id") or "")
     if not pinned:
@@ -727,6 +789,12 @@ def needs_discovery(state: dict, previous: dict) -> bool:
         if live_count == 0 and age >= IDLE_DISCOVERY_INTERVAL_SEC:
             return True
         if flip_has and age >= DISCOVERY_MIN_INTERVAL_SEC:
+            return True
+        if (
+            live_count >= 1
+            and not flip_has
+            and age >= FRONT_ONLY_LIVE_DISCOVERY_SEC
+        ):
             return True
     return False
 
@@ -2224,6 +2292,7 @@ def main() -> int:
                         else:
                             _, pref_id = classify_rank(chosen, cfg)
                         nudge_live_minutes_for_pin(state, chosen, cfg)
+                        maybe_advance_break_probe(state, chosen)
 
         # Any successful API path counts toward adaptive cadence.
         state["last_api_hit_at"] = utc_now()
