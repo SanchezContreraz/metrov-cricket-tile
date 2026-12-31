@@ -5,12 +5,12 @@
   "next_discovery_reason": "idle_probe_6h",
   "refresh_interval_sec": 300,
   "refresh_interval_reason": "live_hours_fast_short",
-  "last_api_hit_at": "2026-12-31T03:40:51Z",
+  "last_api_hit_at": "2026-12-31T03:45:54Z",
   "match_window_mode": "live_fast",
   "allowlisted_live_count": 1,
   "flip_has_live": false,
   "next_preferred_start_at": "",
   "live_minutes_remaining": 45,
-  "live_minutes_as_of": "2026-12-31T03:40:51Z",
-  "live_window_end_at": "2026-12-31T04:25:51Z"
+  "live_minutes_as_of": "2026-12-31T03:45:54Z",
+  "live_window_end_at": "2026-12-31T04:30:54Z"
 }
