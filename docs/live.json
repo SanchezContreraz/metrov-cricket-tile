@@ -25,11 +25,11 @@
   "venue": "Rangiri Dambulla International Stadium, Dambulla",
   "preference": "intl_womens",
   "match_id": "be888eef-e0b8-49c5-b0f5-807257e312b7",
-  "updated": "2027-01-01T02:25:37Z",
+  "updated": "2027-01-01T02:31:06Z",
   "matchEnded": false,
   "mode": "refresh",
   "source": "cricapi",
-  "hitsToday": 5,
+  "hitsToday": 6,
   "hitsLimit": 100,
   "totalRows": null
 }
