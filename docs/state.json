@@ -5,12 +5,12 @@
   "next_discovery_reason": "break_stumps_probe_45m",
   "refresh_interval_sec": 1800,
   "refresh_interval_reason": "budget_exhausted",
-  "last_api_hit_at": "2027-01-02T16:01:23Z",
+  "last_api_hit_at": "2027-01-02T16:34:44Z",
   "match_window_mode": "live_fast",
   "allowlisted_live_count": 1,
   "flip_has_live": false,
   "next_preferred_start_at": "",
   "live_minutes_remaining": 45,
-  "live_minutes_as_of": "2027-01-02T16:01:23Z",
-  "live_window_end_at": "2027-01-02T16:46:23Z"
+  "live_minutes_as_of": "2027-01-02T16:34:44Z",
+  "live_window_end_at": "2027-01-02T17:19:44Z"
 }
