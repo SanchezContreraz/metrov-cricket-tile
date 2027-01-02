@@ -3,14 +3,14 @@
   "last_discovery": "2027-01-02T02:51:06Z",
   "next_discovery_at": "2027-01-02T03:20:00Z",
   "next_discovery_reason": "warmup_t_minus_10m",
-  "refresh_interval_sec": 401,
+  "refresh_interval_sec": 399,
   "refresh_interval_reason": "live_hours_fast",
-  "last_api_hit_at": "2027-01-02T03:01:16Z",
+  "last_api_hit_at": "2027-01-02T03:10:43Z",
   "match_window_mode": "live_fast",
   "allowlisted_live_count": 1,
   "flip_has_live": false,
   "next_preferred_start_at": "2027-01-02T03:30:00Z",
-  "live_minutes_remaining": 509,
-  "live_minutes_as_of": "2027-01-02T03:01:16Z",
+  "live_minutes_remaining": 500,
+  "live_minutes_as_of": "2027-01-02T03:10:43Z",
   "live_window_end_at": "2027-01-02T11:30:00Z"
 }
